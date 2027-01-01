@@ -227,13 +227,25 @@ class AppInteractionAnswer {
   final String byId;
 }
 
+/// 一条交互卡过期事件：服务端判定等待超时后通知执行端。
+class AppInteractionExpiry {
+  const AppInteractionExpiry({required this.interactionId});
+
+  final String interactionId;
+}
+
 /// 执行端输入通道：宿主收到 `bot_task_input` 后把回答投递进来，
 /// 调用方（AppInvoker）把回答写入运行中进程的 stdin。
 class AppInvokeInputChannel {
   final StreamController<AppInteractionAnswer> _controller =
       StreamController<AppInteractionAnswer>.broadcast();
+  final StreamController<AppInteractionExpiry> _expiryController =
+      StreamController<AppInteractionExpiry>.broadcast();
 
   Stream<AppInteractionAnswer> get stream => _controller.stream;
+
+  /// 交互过期流：收到 `bot_task_interaction_expired` 后投递。
+  Stream<AppInteractionExpiry> get expirations => _expiryController.stream;
 
   void answer({
     required String interactionId,
@@ -252,9 +264,19 @@ class AppInvokeInputChannel {
     );
   }
 
+  void expire({required String interactionId}) {
+    if (_expiryController.isClosed) {
+      return;
+    }
+    _expiryController.add(AppInteractionExpiry(interactionId: interactionId));
+  }
+
   Future<void> close() async {
     if (!_controller.isClosed) {
       await _controller.close();
+    }
+    if (!_expiryController.isClosed) {
+      await _expiryController.close();
     }
   }
 }

@@ -373,6 +373,7 @@ class _TopicsPageState extends State<TopicsPage> {
     return switch (state) {
       'done' => const Color(0xFF2E7D32),
       'failed' => const Color(0xFFB3261E),
+      'waiting_input' => const Color(0xFF1565C0),
       'waiting_approval' => const Color(0xFF6B4E9B),
       'thinking' => const Color(0xFFA65D00),
       'tool_call' || 'working' => const Color(0xFF0F766E),

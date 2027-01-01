@@ -31,6 +31,7 @@ import '../storage/schema.dart';
 import '../room/hub_room.dart';
 import '../room/hub_run_store.dart';
 import '../roster/hub_device_store.dart';
+import '../task/hub_app_invoke_validation.dart';
 import '../task/hub_run_engine.dart';
 import '../task/hub_task_engine.dart';
 import '../task/hub_task_policy.dart';
@@ -729,6 +730,19 @@ class HubDaemon {
             'topicId': freshTopic.id,
             'messageId': message.id,
             'error': '执行分身未连接主终端',
+          });
+          return;
+        }
+        final invokeError = remoteAppInvokeError(
+          device,
+          actionId: freshTopic.actionId,
+          invokeArgs: freshTopic.invokeArgs,
+        );
+        if (invokeError != null) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': invokeError,
           });
           return;
         }

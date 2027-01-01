@@ -148,6 +148,19 @@ void main() {
     expect(agent.containsKey('version'), isFalse);
   });
 
+  test('交互过期监听可空注册，上下文默认允许为空', () {
+    const context = AgentCapabilityContext();
+    expect(context.registerInteractionExpiredListener, isNull);
+    final expired = <String>[];
+    final withListener = AgentCapabilityContext(
+      registerInteractionExpiredListener: (listener) {
+        listener('int_1');
+      },
+    );
+    withListener.registerInteractionExpiredListener?.call(expired.add);
+    expect(expired, <String>['int_1']);
+  });
+
   test('system.metrics 使用注入的采样结果', () async {
     final decoded = jsonDecode(
       await _capabilities(AgentTaskFeed()).execute(

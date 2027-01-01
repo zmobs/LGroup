@@ -36,6 +36,9 @@ typedef AgentInputListenerRegistrar = void Function(
   void Function(String interactionId, String answer) listener,
 );
 
+/// 交互卡过期通知监听：服务端推送 `bot_task_interaction_expired` 时回调。
+typedef AgentInteractionExpiredListener = void Function(String interactionId);
+
 /// 执行端需要用户在浏览器打开登录链接时的回调（如 WorkBuddy CLI 未登录）。
 ///
 /// 凭证轮询与落盘留在执行端本机；宿主只负责把链接展示/打开给用户。
@@ -78,6 +81,7 @@ class AgentCapabilityContext {
     this.onPhase,
     this.onEvent,
     this.registerInputListener,
+    this.registerInteractionExpiredListener,
     this.isCanceled,
     this.onAuthRequired,
     this.onAuthResult,
@@ -118,6 +122,10 @@ class AgentCapabilityContext {
 
   /// 注册交互回答监听（§3.4）：`bot_task_input` 到达时转发给正在运行的能力。
   final AgentInputListenerRegistrar? registerInputListener;
+
+  /// 注册交互过期监听：`bot_task_interaction_expired` 到达时转发给能力。
+  final void Function(AgentInteractionExpiredListener listener)?
+  registerInteractionExpiredListener;
 
   /// 取消探针：收到 `bot_task_cancel` 后返回 true，能力应终止在途进程树。
   final bool Function()? isCanceled;

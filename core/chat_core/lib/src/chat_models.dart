@@ -3301,6 +3301,7 @@ String chatRunStateLabel(String state) {
     'thinking' => '思考中',
     'tool_call' => '调用工具',
     'working' => '执行中',
+    'waiting_input' => '待回答',
     'waiting_approval' => '待确认',
     'done' => '已完成',
     'failed' => '失败',

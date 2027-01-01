@@ -153,6 +153,58 @@ Future<_PeerHarness> _pairAndAttachPeer({
   );
 }
 
+Map<String, dynamic> _openCodeAppInvokeSpec({
+  String status = 'ready',
+  bool remoteSession = true,
+  bool sessionResume = true,
+  bool projectDirectory = true,
+  bool instructionRequired = true,
+}) {
+  final runParameters = <String, dynamic>{
+    'type': 'object',
+    'properties': <String, dynamic>{
+      'instruction': <String, dynamic>{'type': 'string'},
+      'model': <String, dynamic>{'type': 'string'},
+    },
+    'required': instructionRequired ? <String>['instruction'] : <String>[],
+  };
+  return <String, dynamic>{
+    'id': 'app.invoke',
+    'description': '调用应用',
+    'write': true,
+    'risk': 'standard',
+    'parameters': <String, dynamic>{
+      'type': 'object',
+      'properties': <String, dynamic>{
+        'app': <String, dynamic>{'type': 'string'},
+        'action': <String, dynamic>{'type': 'string'},
+        'args': <String, dynamic>{'type': 'object'},
+      },
+      'required': <String>['app', 'action'],
+    },
+    'platforms': <String>['linux', 'macos', 'windows'],
+    'apps': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'appId': 'opencode',
+        'name': 'OpenCode',
+        'kind': 'smart',
+        'status': status,
+        if (status != 'ready') 'detail': 'probeMissed',
+        'actions': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'opencode.run',
+            'description': '执行 OpenCode 任务',
+            'parameters': runParameters,
+            if (remoteSession) 'remoteSession': true,
+            if (sessionResume) 'sessionResume': true,
+            if (projectDirectory) 'projectDirectory': true,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 void main() {
   late Directory temp;
   late HubPaths paths;
@@ -200,6 +252,7 @@ void main() {
           'name': '书房分身',
           'capabilities': <String>['app.invoke', 'diary.list'],
           'writeCapabilities': <String>[],
+          'capabilitySpecs': <Map<String, dynamic>>[_openCodeAppInvokeSpec()],
           'approvalMode': 'trust',
         },
       );
@@ -592,5 +645,165 @@ void main() {
       ),
       reason: 'peer 收到 run 步骤取消帧',
     );
+  });
+
+  test('remote_agent 派发前校验动作资格与运行参数 Schema', () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+    final daemon = HubDaemon(
+      paths: paths,
+      enableChat: true,
+      taskSweepInterval: null,
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    final client = HubControlClient(paths);
+    final harness = await _pairAndAttachPeer(
+      daemon: daemon,
+      client: client,
+      peerId: 'dev_1',
+      now: now,
+    );
+    addTearDown(() async {
+      await harness.close();
+      client.close();
+      await daemon.stop();
+    });
+
+    Future<void> upsertDevice(List<Map<String, dynamic>> specs) async {
+      await client.invoke(
+        'hub.device.upsert',
+        args: <String, dynamic>{
+          'botId': 'bot_dev',
+          'terminalId': 'dev_1',
+          'name': '书房分身',
+          'platform': 'linux',
+          'capabilities': <String>['app.invoke', 'diary.list'],
+          'writeCapabilities': <String>[],
+          'capabilitySpecs': specs,
+          'approvalMode': 'trust',
+        },
+      );
+    }
+
+    var topicSeq = 0;
+    Future<String> createTopic(
+      String actionId, {
+      Map<String, dynamic> invokeArgs = const <String, dynamic>{},
+    }) async {
+      final created = await client.invoke(
+        'chat.topic.create',
+        args: <String, dynamic>{
+          'name': '校验主题${topicSeq++}',
+          'kind': 'complex',
+          'dialogMode': 'remote_agent',
+          'appId': 'opencode',
+          'actionId': actionId,
+          'projectId': 'proj_1',
+          'scopeType': 'workspace',
+          'scopeId': 'ws_1',
+          'participants': <String>['dev_1'],
+          if (invokeArgs.isNotEmpty) 'invokeArgs': invokeArgs,
+        },
+      );
+      return created['topic']['id'] as String;
+    }
+
+    Future<void> sendMessage(String topicId, String messageId) async {
+      await client.invoke(
+        'chat.message.send',
+        args: <String, dynamic>{
+          'id': messageId,
+          'topicId': topicId,
+          'text': '执行任务',
+          'senderId': 'ui:1',
+        },
+      );
+    }
+
+    final events = <Map<String, dynamic>>[];
+    final eventSub = daemon.eventBus!.stream.listen(events.add);
+    addTearDown(eventSub.cancel);
+
+    Future<void> expectDispatchFailed(
+      String messageId,
+      String errorContains,
+    ) async {
+      await _waitUntil(
+        () => events.any(
+          (event) =>
+              event['type'] == 'task.dispatch_failed' &&
+              event['messageId'] == messageId &&
+              '${event['error'] ?? ''}'.contains(errorContains),
+        ),
+        reason: 'dispatch_failed 包含：$errorContains',
+      );
+    }
+
+    await upsertDevice(<Map<String, dynamic>>[_openCodeAppInvokeSpec()]);
+
+    // 合法动作与参数：通过校验并派发。
+    final validTopic = await createTopic(
+      'opencode.run',
+      invokeArgs: <String, dynamic>{'model': 'fast'},
+    );
+    await sendMessage(validTopic, 'msg_valid');
+    await _waitUntil(
+      () => harness.peerFrames.isNotEmpty,
+      reason: '合法参数通过校验并派发',
+    );
+    final frame = harness.peerFrames.single;
+    expect(frame['type'], 'bot_task');
+    final args = frame['args'] as Map<dynamic, dynamic>;
+    expect((args['args'] as Map<dynamic, dynamic>)['model'], 'fast');
+    expect((args['args'] as Map<dynamic, dynamic>)['instruction'], '执行任务');
+    await harness.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_result',
+      'taskId': frame['taskId'],
+      'status': 'success',
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTask(frame['taskId'] as String)?.status ==
+          'success',
+      reason: '合法任务收敛',
+    );
+
+    // 参数 Schema 不通过：拒绝且不建任务。
+    final badArgsTopic = await createTopic(
+      'opencode.run',
+      invokeArgs: <String, dynamic>{'model': 123},
+    );
+    await sendMessage(badArgsTopic, 'msg_bad_args');
+    await expectDispatchFailed('msg_bad_args', '运行参数无效');
+    expect(harness.peerFrames, hasLength(1));
+    expect(
+      daemon.taskEngine!.store.listTasks().where(
+        (task) => task.triggerMessageId == 'msg_bad_args',
+      ),
+      isEmpty,
+    );
+
+    // 动作资格不通过：remoteSession 未声明。
+    await upsertDevice(<Map<String, dynamic>>[
+      _openCodeAppInvokeSpec(remoteSession: false),
+    ]);
+    final noSessionTopic = await createTopic('opencode.run');
+    await sendMessage(noSessionTopic, 'msg_no_session');
+    await expectDispatchFailed('msg_no_session', 'remoteSession');
+    expect(harness.peerFrames, hasLength(1));
+
+    // 动作不存在。
+    await upsertDevice(<Map<String, dynamic>>[_openCodeAppInvokeSpec()]);
+    final unknownActionTopic = await createTopic('git.status');
+    await sendMessage(unknownActionTopic, 'msg_unknown_action');
+    await expectDispatchFailed('msg_unknown_action', '没有动作');
+    expect(harness.peerFrames, hasLength(1));
+
+    // 设备缺少 app.invoke 能力规格：按 Room 口径拒绝。
+    await upsertDevice(const <Map<String, dynamic>>[]);
+    final noSpecTopic = await createTopic('opencode.run');
+    await sendMessage(noSpecTopic, 'msg_no_spec');
+    await expectDispatchFailed('msg_no_spec', '能力规格');
+    expect(harness.peerFrames, hasLength(1));
   });
 }

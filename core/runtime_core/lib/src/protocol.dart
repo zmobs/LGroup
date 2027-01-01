@@ -442,6 +442,8 @@ Map<String, dynamic> buildTaskStatusFrame({
     'failed',
     'timeout',
     'canceled',
+    'waiting_input',
+    'waiting_approval',
   };
   if (!allowed.contains(status)) {
     throw ArgumentError.value(status, 'status', '不支持的任务状态');
@@ -464,6 +466,19 @@ Map<String, dynamic> buildTaskStatusFrame({
     if (authStatus.trim().isNotEmpty) 'authStatus': authStatus.trim(),
   };
 }
+
+/// 交互卡过期帧类型：服务端判定等待超时后通知执行端终止在途等待。
+const String kBotTaskInteractionExpiredType = 'bot_task_interaction_expired';
+
+/// 交互卡过期帧：`interactionId` 对应服务端记录的那张交互卡。
+Map<String, dynamic> buildInteractionExpiredFrame({
+  required String taskId,
+  required String interactionId,
+}) => <String, dynamic>{
+  'type': kBotTaskInteractionExpiredType,
+  'taskId': taskId,
+  'interactionId': interactionId,
+};
 
 /// 成功终态只能由 `bot_response` 表达；`bot_task_status(success)` 服务端会忽略。
 Map<String, dynamic> buildBotResponseFrame({

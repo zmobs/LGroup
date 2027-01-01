@@ -118,6 +118,7 @@ class HubTask {
   final List<Map<String, dynamic>> attachments;
 
   /// `pending` / `pending_approval` / `dispatched` / `running` /
+  /// `waiting_input` / `waiting_approval` /
   /// `success` / `failed` / `timeout` / `expired` / `canceled` / `rejected`。
   final String status;
 
@@ -148,7 +149,9 @@ class HubTask {
       status == 'pending' ||
       status == 'pending_approval' ||
       status == 'dispatched' ||
-      status == 'running';
+      status == 'running' ||
+      status == 'waiting_input' ||
+      status == 'waiting_approval';
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
@@ -509,6 +512,8 @@ class HubTaskStore {
       'pending_approval',
       'dispatched',
       'running',
+      'waiting_input',
+      'waiting_approval',
     ],
     limit: 500,
   );
@@ -524,7 +529,8 @@ class HubTaskStore {
     }
     final rows = db.raw.select(
       "SELECT * FROM tasks WHERE topic_id = ? "
-      "AND status IN ('pending', 'pending_approval', 'dispatched', 'running') "
+      "AND status IN ('pending', 'pending_approval', 'dispatched', 'running', "
+      "'waiting_input', 'waiting_approval') "
       'ORDER BY created_at DESC LIMIT 1',
       <Object?>[topic],
     );

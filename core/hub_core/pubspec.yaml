@@ -10,6 +10,8 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
+  lgroup_app_core:
+    path: ../app_core
   lgroup_chat_core:
     path: ../chat_core
   # LocalCapabilityBridge 复用主终端回环控制端点客户端（纯 Dart）。

@@ -117,7 +117,13 @@ queued → running(thinking / tool_call / working)
   应答；只能非交互运行的 CLI 回退为「终止本轮 → 带原 sessionId + 回答续接」，是否可行按
   应用实测结果声明能力标志。
 - 超时：交互独立超时（或任务 TTL），到期自动 `expired` 并通知执行端；取消任务时挂起
-  问题一并 `canceled`。
+  问题一并 `canceled`。Room / Hub → 执行端的过期通知帧为
+  `bot_task_interaction_expired { type, taskId, interactionId }`；执行端收到匹配当前
+  交互的过期帧后终止本轮进程并回报 `bot_task_status(timeout, note=交互已过期)`，
+  服务端/Hub 再走既有终态收尾（关闭其余挂起交互）。
+- 执行端应答通道由 `AppInvokeSpec.interactionTransport` 声明：`stdinLine`（写入运行中
+  进程 stdin）、`resumeFallback`（终止本轮后带原 `sessionId` 续接并附上回答，最多 2 轮，
+  seq 跨轮递增）、`none`（仅展示不承诺应答）；缺省 `stdinLine`。
 - 最终回复里的反问不走交互卡，走普通续聊并标「待回复」。
 - 与 LGroup 设备写确认卡（`ChatConfirmBody`）是两种卡，互不嵌套触发。
 

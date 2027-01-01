@@ -7,6 +7,14 @@
 ///   `--output-format stream-json`：`system/init`、`assistant`、`result`）。
 enum AppInvokeOutputFormat { plain, jsonObject, opencodeEvents, jsonEvents }
 
+/// 交互回答的投递方式。
+///
+/// - [stdinLine]：回答写入运行中进程的 stdin（现有 CLI 行为，默认）。
+/// - [resumeFallback]：不支持 stdin 交互的 CLI，收到回答后终止本轮并用
+///   会话续接把回答带入下一轮。
+/// - [none]：不接收交互回答。
+enum AppInteractionTransport { stdinLine, resumeFallback, none }
+
 /// 一次调用随任务下发的本机附件：由执行端下载到工作区后构造，模型/用户不能传任意路径。
 class AppInvokeAttachment {
   const AppInvokeAttachment({
@@ -54,6 +62,7 @@ class AppInvokeSpec {
     this.supportsProjectDirectory = false,
     this.remoteSession = false,
     this.streaming = false,
+    this.interactionTransport = AppInteractionTransport.stdinLine,
     this.resumeFlag = '--resume',
     this.outputFormat = AppInvokeOutputFormat.plain,
     this.optionalArgvGroups = const <List<String>>[],
@@ -139,6 +148,10 @@ class AppInvokeSpec {
   /// `thinking / tool_call / working` 进度帧；关闭时只发粗粒度 running → done。
   /// 标签或 remoteSession 都不代表流式，必须逐动作声明。
   final bool streaming;
+
+  /// 交互回答的投递方式；默认 [AppInteractionTransport.stdinLine]，
+  /// 保持现有 CLI 的 stdin 交互行为不变。
+  final AppInteractionTransport interactionTransport;
 
   /// 续接会话时追加的开关；默认 `--resume`（WorkBuddy），
   /// OpenCode 使用 `--session`。只在 [supportsSessionResume] 为 true 时生效。

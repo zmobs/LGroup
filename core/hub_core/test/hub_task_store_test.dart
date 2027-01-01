@@ -439,4 +439,45 @@ void main() {
       'expired',
     );
   });
+
+  test('waiting_input/waiting_approval 计入活跃任务与主题互斥', () {
+    final store = buildStore();
+    final waitingInput = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_wait_input',
+      actionId: 'diary.list',
+      status: 'waiting_input',
+      topicId: 'topic_wait_input',
+    );
+    expect(waitingInput.isActive, isTrue);
+    expect(waitingInput.isTerminal, isFalse);
+    expect(
+      store.findActiveTaskForTopic('topic_wait_input')?.id,
+      waitingInput.id,
+    );
+    expect(
+      store.listActiveTasks().map((task) => task.id),
+      contains(waitingInput.id),
+    );
+
+    store.updateTask(waitingInput.id, status: 'timeout');
+    expect(store.findActiveTaskForTopic('topic_wait_input'), isNull);
+
+    final waitingApproval = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_wait_approval',
+      actionId: 'diary.list',
+      status: 'waiting_approval',
+      topicId: 'topic_wait_approval',
+    );
+    expect(waitingApproval.isActive, isTrue);
+    expect(
+      store.findActiveTaskForTopic('topic_wait_approval')?.id,
+      waitingApproval.id,
+    );
+    expect(
+      store.listActiveTasks().map((task) => task.id),
+      contains(waitingApproval.id),
+    );
+  });
 }

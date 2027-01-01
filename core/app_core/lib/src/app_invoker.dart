@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_argument_validator.dart';
 import 'app_catalog.dart';
 import 'app_interaction.dart';
 import 'app_invoke_spec.dart';
@@ -58,12 +59,18 @@ class _StreamedProcessRun {
     required this.stderr,
     required this.exitCode,
     required this.canceled,
+    this.interactionExpired = false,
+    this.resumeFailure = '',
   });
 
   final String stdout;
   final String stderr;
   final int? exitCode;
   final bool canceled;
+  final bool interactionExpired;
+
+  /// resumeFallback 无法续接时的失败说明；空串表示正常结束。
+  final String resumeFailure;
 }
 
 /// 可执行文件定位的可注入入口；默认走 [AppCatalog.resolveExecutable]。
@@ -310,50 +317,26 @@ class AppInvoker {
     }
 
     // 5. 渲染 argv：每个参数都是独立元素，不经过 shell。
-    final stringArgs = _stringArgs(spec, effectiveArgs);
     final attachmentList = <AppInvokeAttachment>[
       for (final item in attachments)
         if (item.path.trim().isNotEmpty) item,
     ];
-    // 没有原生附件参数的 CLI：把已下载到工作区的附件清单追加到指令后，
-    // 让应用用自己的读文件工具查看（路径只来自执行端下载结果）。
-    if (attachmentList.isNotEmpty && spec.attachmentArgv.isEmpty) {
-      final existingInstruction = (stringArgs['instruction'] ?? '').trimRight();
-      final lines = <String>[
-        '附件已下载到本机工作区，请用文件读取工具查看：',
-        for (final item in attachmentList)
-          '- ${item.path}（${item.name}）'
-              '${item.contentType.trim().isEmpty ? '' : ' ${item.contentType.trim()}'}',
-      ];
-      stringArgs['instruction'] = existingInstruction.isEmpty
-          ? lines.join('\n')
-          : '$existingInstruction\n\n${lines.join('\n')}';
-    }
-    final argv = <String>[
-      ...spec.renderArgv(stringArgs),
-      ...spec.renderOptionalArgv(stringArgs),
-      ...spec.renderFlagArgv(effectiveArgs),
-      ...spec.renderAttachmentArgv(attachmentList),
-    ];
-    if (spec.supportsOwnerSkipPermissions &&
-        runtime.skipPermissions &&
-        !argv.contains('-y')) {
-      argv.add('-y');
-    }
-    if (spec.supportsSessionResume) {
-      final resumeId = resumeSessionId.trim().isNotEmpty
-          ? resumeSessionId.trim()
-          : (!sessionScoped &&
-                    runtime.resumeSession &&
-                    runtime.sessionId.isNotEmpty
-                ? runtime.sessionId
-                : '');
-      if (resumeId.isNotEmpty) {
-        argv
-          ..add(spec.resumeFlag)
-          ..add(resumeId);
-      }
-    }
+    final initialResumeId = spec.supportsSessionResume
+        ? (resumeSessionId.trim().isNotEmpty
+              ? resumeSessionId.trim()
+              : (!sessionScoped &&
+                        runtime.resumeSession &&
+                        runtime.sessionId.isNotEmpty
+                    ? runtime.sessionId
+                    : ''))
+        : '';
+    final argv = _renderInvokeArgv(
+      spec,
+      effectiveArgs,
+      attachmentList,
+      runtime,
+      resumeId: initialResumeId,
+    );
 
     // 工作目录优先级：主题项目目录（执行端解析）> owner 本机设置。
     // 两者都为空时，只有必填工作目录的动作（如 wrangler deploy）才失败。
@@ -402,6 +385,21 @@ class AppInvoker {
     late final String rawStderr;
     late final int? exitCode;
     if (streaming) {
+      List<String> renderContinuationArgv(String instruction, String resumeId) {
+        final built = _renderInvokeArgv(
+          spec,
+          effectiveArgs,
+          attachmentList,
+          runtime,
+          instructionOverride: instruction,
+          resumeId: resumeId,
+        );
+        final wrapInterpreter =
+            interpreter.isNotEmpty &&
+            _needsInterpreter(executable, interpreter);
+        return wrapInterpreter ? <String>[executable, ...built] : built;
+      }
+
       final _StreamedProcessRun run;
       try {
         run = await _runStreamed(
@@ -414,12 +412,20 @@ class AppInvoker {
           onEvent: onEvent,
           inputChannel: inputChannel,
           isCanceled: isCanceled,
+          renderContinuationArgv: renderContinuationArgv,
+          initialSessionId: initialResumeId,
         );
       } on TimeoutException {
         return fail(AppInvokeOutcome.timedOut, '${app.name} 调用超时');
       } catch (error, stackTrace) {
         _log('warn', '启动 ${spec.id} 失败', error: error, stackTrace: stackTrace);
         return fail(AppInvokeOutcome.failed, '启动 ${app.name} 失败：$error');
+      }
+      if (run.interactionExpired) {
+        return fail(AppInvokeOutcome.timedOut, '交互已过期');
+      }
+      if (run.resumeFailure.isNotEmpty) {
+        return fail(AppInvokeOutcome.failed, run.resumeFailure);
       }
       if (run.canceled) {
         return fail(AppInvokeOutcome.canceled, '任务已取消');
@@ -593,44 +599,45 @@ class AppInvoker {
     AppRunEventSink? onEvent,
     AppInvokeInputChannel? inputChannel,
     AppInvokeCancelProbe? isCanceled,
+    List<String> Function(String instruction, String resumeId)?
+    renderContinuationArgv,
+    String initialSessionId = '',
   }) async {
-    final process = environment.isNotEmpty && _environmentStarter != null
-        ? await _environmentStarter(
-            executable,
-            argv,
-            workingDirectory: workingDirectory,
-            environment: environment,
-          )
-        : await _starter(executable, argv, workingDirectory: workingDirectory);
+    // 总超时跨续接轮次共享：从首轮启动起算，续接不会重新获得完整预算，
+    // 避免多轮续接把总耗时放大到 N 倍。
+    final deadline = DateTime.now().add(spec.timeout);
     final stdout = StringBuffer();
     final stderr = StringBuffer();
     var canceled = false;
+    var interactionExpired = false;
     var seq = 0;
     var lastPhase = '';
     var lastAt = DateTime.fromMillisecondsSinceEpoch(0);
     var currentInteractionId = '';
-    StreamSubscription<AppInteractionAnswer>? inputSub;
-    if (inputChannel != null) {
-      // 交互回答：宿主收到 `bot_task_input` 后写入运行中进程的 stdin，
-      // 由 CLI 自己的交互协议继续本轮。已识别到当前交互时只放行匹配的回答，
-      // 避免上一张交互卡的延迟回答串到本轮。
-      inputSub = inputChannel.stream.listen((answer) {
-        final answering = answer.interactionId.trim();
-        if (currentInteractionId.isNotEmpty &&
-            answering.isNotEmpty &&
-            answering != currentInteractionId) {
-          return;
-        }
-        try {
-          process.stdin.writeln(answer.answer);
-        } catch (_) {
-          // 进程已退出或 stdin 已关闭：忽略，终态由进程退出码决定。
-        }
-      });
-    }
-    late final Timer cancelTimer;
+    String? resumeAnswer;
+    Process? activeProcess;
 
-    Future<void> killTree() => _killer(process);
+    Future<Process> startProcess(List<String> runArgv) async {
+      return environment.isNotEmpty && _environmentStarter != null
+          ? await _environmentStarter(
+              executable,
+              runArgv,
+              workingDirectory: workingDirectory,
+              environment: environment,
+            )
+          : await _starter(
+              executable,
+              runArgv,
+              workingDirectory: workingDirectory,
+            );
+    }
+
+    Future<void> killTree() async {
+      final process = activeProcess;
+      if (process != null) {
+        await _killer(process);
+      }
+    }
 
     void checkCanceled() {
       if (canceled || !(isCanceled?.call() ?? false)) {
@@ -705,47 +712,181 @@ class AppInvoker {
       }
     }
 
-    final stdoutDone = process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen(
-          (line) => onLine(line, isStdout: true),
-          onError: (Object error) {},
-          cancelOnError: true,
-        )
-        .asFuture<void>();
-    final stderrDone = process.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen(
-          (line) => onLine(line, isStdout: false),
-          onError: (Object error) {},
-          cancelOnError: true,
-        )
-        .asFuture<void>();
+    StreamSubscription<AppInteractionAnswer>? inputSub;
+    StreamSubscription<AppInteractionExpiry>? expirySub;
+    if (inputChannel != null) {
+      // 交互回答：按动作声明的投递方式处理。已识别到当前交互时只放行匹配的
+      // 回答，避免上一张交互卡的延迟回答串到本轮。
+      inputSub = inputChannel.stream.listen((answer) {
+        final answering = answer.interactionId.trim();
+        if (currentInteractionId.isNotEmpty &&
+            answering.isNotEmpty &&
+            answering != currentInteractionId) {
+          return;
+        }
+        switch (spec.interactionTransport) {
+          case AppInteractionTransport.stdinLine:
+            try {
+              activeProcess?.stdin.writeln(answer.answer);
+            } catch (_) {
+              // 进程已退出或 stdin 已关闭：忽略，终态由进程退出码决定。
+            }
+          case AppInteractionTransport.resumeFallback:
+            if (activeProcess == null || canceled || interactionExpired) {
+              return;
+            }
+            // 该 CLI 不能从 stdin 继续：终止本轮，记录回答后走会话续接。
+            resumeAnswer = answer.answer;
+            unawaited(killTree());
+          case AppInteractionTransport.none:
+            break;
+        }
+      });
+      // 交互过期：只匹配当前已识别的交互 id；currentInteractionId 为空时忽略。
+      expirySub = inputChannel.expirations.listen((expiry) {
+        final expiredId = expiry.interactionId.trim();
+        if (currentInteractionId.isEmpty ||
+            expiredId.isEmpty ||
+            expiredId != currentInteractionId ||
+            interactionExpired) {
+          return;
+        }
+        interactionExpired = true;
+        unawaited(killTree());
+      });
+    }
 
-    cancelTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+    final cancelTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       checkCanceled();
     });
+
+    var roundArgv = argv;
+    var continuationCount = 0;
+    var sessionIdForResume = initialSessionId.trim();
     try {
-      final exitCode = await process.exitCode.timeout(
-        spec.timeout,
-        onTimeout: () {
-          unawaited(killTree());
-          throw TimeoutException('${spec.id} 执行超时', spec.timeout);
-        },
-      );
-      await Future.wait<void>(<Future<void>>[stdoutDone, stderrDone]);
-      return _StreamedProcessRun(
-        stdout: stdout.toString(),
-        stderr: stderr.toString(),
-        exitCode: exitCode,
-        canceled: canceled,
-      );
+      while (true) {
+        resumeAnswer = null;
+        currentInteractionId = '';
+        lastPhase = '';
+        lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+        final process = await startProcess(roundArgv);
+        activeProcess = process;
+        final stdoutDone = process.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter())
+            .listen(
+              (line) => onLine(line, isStdout: true),
+              onError: (Object error) {},
+              cancelOnError: true,
+            )
+            .asFuture<void>();
+        final stderrDone = process.stderr
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter())
+            .listen(
+              (line) => onLine(line, isStdout: false),
+              onError: (Object error) {},
+              cancelOnError: true,
+            )
+            .asFuture<void>();
+        late final int roundExit;
+        try {
+          final remaining = deadline.difference(DateTime.now());
+          if (remaining <= Duration.zero) {
+            unawaited(killTree());
+            throw TimeoutException('${spec.id} 执行超时', spec.timeout);
+          }
+          roundExit = await process.exitCode.timeout(
+            remaining,
+            onTimeout: () {
+              unawaited(killTree());
+              throw TimeoutException('${spec.id} 执行超时', spec.timeout);
+            },
+          );
+          await Future.wait<void>(<Future<void>>[stdoutDone, stderrDone]);
+        } finally {
+          if (canceled || interactionExpired || resumeAnswer != null) {
+            await killTree();
+          }
+          activeProcess = null;
+        }
+        if (interactionExpired) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: canceled,
+            interactionExpired: true,
+          );
+        }
+        if (canceled) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: true,
+          );
+        }
+        final answer = resumeAnswer;
+        if (answer == null) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: false,
+          );
+        }
+        // 以下为 resumeFallback 续接：最多续接 2 轮。
+        if (continuationCount >= 2) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: false,
+            resumeFailure: '${spec.id} 已收到用户回答，但续接已达 2 轮上限，无法继续',
+          );
+        }
+        if (!spec.supportsSessionResume) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: false,
+            resumeFailure: '${spec.id} 不支持会话续接，收到用户回答后无法继续执行',
+          );
+        }
+        if (sessionIdForResume.isEmpty) {
+          sessionIdForResume = _extractSessionId(spec, stdout.toString());
+        }
+        if (sessionIdForResume.isEmpty) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: false,
+            resumeFailure: '${spec.id} 没有返回会话 id，无法在用户回答后续接',
+          );
+        }
+        if (renderContinuationArgv == null) {
+          return _StreamedProcessRun(
+            stdout: stdout.toString(),
+            stderr: stderr.toString(),
+            exitCode: roundExit,
+            canceled: false,
+            resumeFailure: '${spec.id} 未配置续接参数，无法在用户回答后继续执行',
+          );
+        }
+        continuationCount++;
+        roundArgv = renderContinuationArgv(
+          '用户回答：$answer\n请基于该回答继续完成原任务',
+          sessionIdForResume,
+        );
+      }
     } finally {
       cancelTimer.cancel();
       await inputSub?.cancel();
-      if (canceled) {
+      await expirySub?.cancel();
+      if (canceled || interactionExpired) {
         await killTree();
       }
     }
@@ -947,122 +1088,66 @@ class AppInvoker {
   /// 校验参数，返回给调用方看的错误；null 表示通过。
   ///
   /// 只接受 schema `properties` 里声明过的键；`enum` / `items.enum` 作为白名单。
+  /// 规则统一由 [validateInvokeArgumentsWithRules] 提供，与公共校验函数一致。
   String? validate(AppInvokeSpec spec, Map<String, dynamic> args) {
-    final schema = spec.parameters;
-    if (schema['type'] != 'object') {
-      return '${spec.id} 的参数定义无效';
-    }
-    final properties = schema['properties'];
-    if (properties is! Map) {
-      return '${spec.id} 的参数定义无效';
-    }
-    final allowed = properties.keys.whereType<String>().toSet();
-    for (final key in args.keys) {
-      if (!allowed.contains(key)) {
-        return '不支持的参数：$key';
-      }
-    }
-    final required = schema['required'];
-    if (required is List) {
-      for (final key in required) {
-        if (key is String && !args.containsKey(key)) {
-          return '缺少必填参数：$key';
-        }
-      }
-    }
-
-    for (final entry in args.entries) {
-      final key = entry.key;
-      final raw = properties[key];
-      if (raw is! Map) {
-        return '参数 $key 没有有效定义';
-      }
-      final error = _validateValue(spec, key, entry.value, raw);
-      if (error != null) {
-        return error;
-      }
-    }
-    return null;
+    return validateInvokeArgumentsWithRules(
+      spec.parameters,
+      args,
+      actionId: spec.id,
+      maxArgLength: spec.maxArgLength,
+      allowedValuesFor: spec.allowedValuesFor,
+    );
   }
 
-  String? _validateValue(
+  /// 渲染某一轮的 argv（含附件清单、owner 开关与续接参数）。
+  ///
+  /// [instructionOverride] 非空时替换 `instruction` 参数（resumeFallback
+  /// 用它把用户回答带入下一轮）；[resumeId] 非空且动作支持续接时追加开关。
+  /// 每个参数都是独立元素，不经过 shell。
+  List<String> _renderInvokeArgv(
     AppInvokeSpec spec,
-    String key,
-    Object? value,
-    Map<dynamic, dynamic> schema,
-  ) {
-    final type = schema['type'];
-    switch (type) {
-      case 'string':
-        if (value is! String) {
-          return '$key 必须是字符串';
-        }
-        final limit = _intLimit(schema['maxLength']) ?? spec.maxArgLength;
-        if (value.length > limit) {
-          return '$key 最多 $limit 字';
-        }
-        final min = _intLimit(schema['minLength']);
-        if (min != null && value.length < min) {
-          return '$key 至少 $min 字';
-        }
-        final pattern = schema['pattern'];
-        if (pattern is String && RegExp(pattern).hasMatch(value) == false) {
-          return '$key 格式不正确';
-        }
-        final enumValues = spec.allowedValuesFor(key);
-        if (enumValues.isNotEmpty && !enumValues.contains(value)) {
-          return '$key 只能取：${enumValues.join('、')}';
-        }
-        return null;
-
-      case 'integer':
-        if (value is! num || value.toDouble() != value.toInt().toDouble()) {
-          return '$key 必须是整数';
-        }
-        final min = _intLimit(schema['minimum']);
-        final max = _intLimit(schema['maximum']);
-        if (min != null && value.toInt() < min) {
-          return '$key 不能小于 $min';
-        }
-        if (max != null && value.toInt() > max) {
-          return '$key 不能大于 $max';
-        }
-        return null;
-
-      case 'array':
-        if (value is! List) {
-          return '$key 必须是数组';
-        }
-        final maxItems = _intLimit(schema['maxItems']);
-        if (maxItems != null && value.length > maxItems) {
-          return '$key 最多 $maxItems 项';
-        }
-        final enumValues = spec.allowedValuesFor(key);
-        for (final item in value) {
-          if (item is! String) {
-            return '$key 的每一项必须是字符串';
-          }
-          if (enumValues.isNotEmpty && !enumValues.contains(item)) {
-            return '$key 包含不支持的值：$item';
-          }
-          if (item.length > spec.maxArgLength) {
-            return '$key 的项过长';
-          }
-        }
-        return null;
-
-      case 'boolean':
-        if (value is! bool) {
-          return '$key 必须是布尔值';
-        }
-        return null;
-
-      default:
-        return '暂不支持的参数类型：$type';
+    Map<String, dynamic> effectiveArgs,
+    List<AppInvokeAttachment> attachmentList,
+    AppRuntimeOptions runtime, {
+    String? instructionOverride,
+    required String resumeId,
+  }) {
+    final stringArgs = _stringArgs(spec, effectiveArgs);
+    if (instructionOverride != null) {
+      stringArgs['instruction'] = instructionOverride;
     }
+    // 没有原生附件参数的 CLI：把已下载到工作区的附件清单追加到指令后，
+    // 让应用用自己的读文件工具查看（路径只来自执行端下载结果）。
+    if (attachmentList.isNotEmpty && spec.attachmentArgv.isEmpty) {
+      final existingInstruction = (stringArgs['instruction'] ?? '').trimRight();
+      final lines = <String>[
+        '附件已下载到本机工作区，请用文件读取工具查看：',
+        for (final item in attachmentList)
+          '- ${item.path}（${item.name}）'
+              '${item.contentType.trim().isEmpty ? '' : ' ${item.contentType.trim()}'}',
+      ];
+      stringArgs['instruction'] = existingInstruction.isEmpty
+          ? lines.join('\n')
+          : '$existingInstruction\n\n${lines.join('\n')}';
+    }
+    final argv = <String>[
+      ...spec.renderArgv(stringArgs),
+      ...spec.renderOptionalArgv(stringArgs),
+      ...spec.renderFlagArgv(effectiveArgs),
+      ...spec.renderAttachmentArgv(attachmentList),
+    ];
+    if (spec.supportsOwnerSkipPermissions &&
+        runtime.skipPermissions &&
+        !argv.contains('-y')) {
+      argv.add('-y');
+    }
+    if (spec.supportsSessionResume && resumeId.isNotEmpty) {
+      argv
+        ..add(spec.resumeFlag)
+        ..add(resumeId);
+    }
+    return argv;
   }
-
-  static int? _intLimit(Object? value) => value is num ? value.toInt() : null;
 
   /// 把校验过的参数转成 argv 模板需要的字符串值。
   Map<String, String> _stringArgs(

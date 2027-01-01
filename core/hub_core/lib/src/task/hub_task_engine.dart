@@ -538,10 +538,19 @@ class HubTaskEngine {
       return false;
     }
     final note = _trimText(frame['note'], 500);
-    if (rawStatus == 'accepted' || rawStatus == 'progress') {
+    if (rawStatus == 'accepted' ||
+        rawStatus == 'progress' ||
+        rawStatus == 'waiting_input' ||
+        rawStatus == 'waiting_approval') {
       _applyFrameExtras(task, frame);
+      final waiting =
+          rawStatus == 'waiting_input' || rawStatus == 'waiting_approval';
+      final resumeRunning = !waiting && _isWaitingStatus(task.status)
+          ? 'running'
+          : null;
       final updated = store.updateTask(
         task.id,
+        status: waiting ? rawStatus : resumeRunning,
         progress: note.isEmpty
             ? (rawStatus == 'accepted' ? '设备已接收' : task.progress)
             : note,
@@ -628,7 +637,9 @@ class HubTaskEngine {
     final updated = store.updateTask(
       task.id,
       progress: note.isEmpty ? task.progress : note,
-      status: task.status == 'dispatched' ? 'running' : null,
+      status: task.status == 'dispatched' || _isWaitingStatus(task.status)
+          ? 'running'
+          : null,
     )!;
     final event = store.appendEvent(task.id, 'progress', <String, dynamic>{
       if (note.isNotEmpty) 'note': note,
@@ -864,13 +875,16 @@ class HubTaskEngine {
     return projected;
   }
 
-  /// 定时扫描：仅待处理/待审批任务因过期收敛（待审批 → expired，其余 → timeout），
-  /// 已派发/执行中的任务不因过期被掐断；过期确认卡与交互卡收敛、待投递补偿照常。
+  /// 定时扫描：待处理/待审批/等待输入/等待审批任务因过期收敛
+  /// （待审批 → expired，其余 → timeout）；已派发/执行中的任务不因过期被掐断。
+  /// 过期确认卡与交互卡收敛、待投递补偿照常。
   HubTaskSweepResult sweepExpired() {
     final now = _nowMs();
     var timedOutTasks = 0;
     for (final task in store.listActiveTasks()) {
-      if (task.status != 'pending' && task.status != 'pending_approval') {
+      if (task.status != 'pending' &&
+          task.status != 'pending_approval' &&
+          !_isWaitingStatus(task.status)) {
         continue;
       }
       final expiresAt = task.expiresAtMs;
@@ -937,8 +951,47 @@ class HubTaskEngine {
         'status': 'expired',
       });
       _emitTaskUpdated(task, event: event);
+      final port = _linkPort;
+      final peerId = task.ownerTerminalId.trim();
+      if (port != null && peerId.isNotEmpty) {
+        final transport = port.pickTransport(peerId)?.trim();
+        if (transport != null &&
+            transport.isNotEmpty &&
+            transport != transportNone) {
+          unawaited(
+            _sendInteractionExpired(
+              port,
+              peerId,
+              transport,
+              taskId,
+              interactionId,
+            ),
+          );
+        }
+      }
     }
   }
+
+  Future<void> _sendInteractionExpired(
+    HubTaskLinkPort port,
+    String peerId,
+    String transport,
+    String taskId,
+    String interactionId,
+  ) async {
+    try {
+      await port.sendFrame(peerId, transport, <String, dynamic>{
+        'type': 'bot_task_interaction_expired',
+        'taskId': taskId,
+        'interactionId': interactionId,
+      });
+    } on Object {
+      // 执行端离线/发送失败静默，不阻塞定时扫描。
+    }
+  }
+
+  static bool _isWaitingStatus(String status) =>
+      status == 'waiting_input' || status == 'waiting_approval';
 
   void _applyFrameExtras(HubTask task, Map<String, dynamic> frame) {
     final rawEvent = frame['event'];
@@ -1103,7 +1156,6 @@ class HubTaskEngine {
       if (answer.isNotEmpty) 'answer': answer,
       if (resolvedBy.isNotEmpty) 'by': resolvedBy,
     });
-    _emitTaskUpdated(task, event: event);
     final deliverable =
         (status == 'answered' || status == 'rejected') &&
         !task.isTerminal &&
@@ -1124,6 +1176,11 @@ class HubTaskEngine {
       });
       await _deliverTaskInput(delivery);
     }
+    var currentTask = task;
+    if (deliverable && _isWaitingStatus(task.status)) {
+      currentTask = store.updateTask(task.id, status: 'running') ?? task;
+    }
+    _emitTaskUpdated(currentTask, event: event);
     return updated;
   }
 

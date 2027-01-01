@@ -5,6 +5,7 @@
 library;
 
 export 'src/app_agent_resolver.dart';
+export 'src/app_argument_validator.dart';
 export 'src/app_catalog.dart';
 export 'src/app_catalog_client.dart';
 export 'src/app_catalog_view.dart';

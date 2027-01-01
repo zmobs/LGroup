@@ -1014,6 +1014,266 @@ void main() {
     expect(resultValue.outcome, AppInvokeOutcome.canceled);
     expect(killed, isTrue);
   });
+
+  test('交互过期事件匹配当前交互时终止进程并返回 timedOut', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试交互过期',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      streaming: true,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    var killed = false;
+    final channel = AppInvokeInputChannel();
+    addTearDown(channel.close);
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async =>
+          _FakeProcess(
+            stdout: stdout.stream,
+            exitCode: exit.future,
+            onKill: () {
+              killed = true;
+              if (!stdout.isClosed) {
+                stdout.close();
+              }
+              if (!exit.isCompleted) {
+                exit.complete(-1);
+              }
+            },
+          ),
+      processKiller: (process) async {
+        if (process is _FakeProcess) {
+          process.onKill?.call();
+        }
+      },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '任务'},
+      sessionScoped: true,
+      inputChannel: channel,
+      onEvent: (_) {},
+    );
+
+    stdout.add(
+      utf8.encode('{"type":"permission.asked","interactionId":"int_exp"}\n'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    channel.expire(interactionId: 'int_exp');
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.timedOut);
+    expect(resultValue.message, '交互已过期');
+    expect(killed, isTrue);
+  });
+
+  test('resumeFallback 收到回答后终止本轮并续接，最终返回结果', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试续接回退',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      streaming: true,
+      interactionTransport: AppInteractionTransport.resumeFallback,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout1 = StreamController<List<int>>();
+    final exit1 = Completer<int>();
+    final stdout2 = StreamController<List<int>>();
+    final exit2 = Completer<int>();
+    final capturedArgs = <List<String>>[];
+    var startCount = 0;
+    final channel = AppInvokeInputChannel();
+    addTearDown(channel.close);
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async {
+        capturedArgs.add(List<String>.from(args));
+        startCount++;
+        if (startCount == 1) {
+          return _FakeProcess(
+            stdout: stdout1.stream,
+            exitCode: exit1.future,
+            onKill: () {
+              if (!stdout1.isClosed) {
+                stdout1.close();
+              }
+              if (!exit1.isCompleted) {
+                exit1.complete(-1);
+              }
+            },
+          );
+        }
+        return _FakeProcess(
+          stdout: stdout2.stream,
+          exitCode: exit2.future,
+          onKill: () {
+            if (!stdout2.isClosed) {
+              stdout2.close();
+            }
+            if (!exit2.isCompleted) {
+              exit2.complete(-1);
+            }
+          },
+        );
+      },
+      processKiller: (process) async {
+        if (process is _FakeProcess) {
+          process.onKill?.call();
+        }
+      },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '原任务'},
+      sessionScoped: true,
+      inputChannel: channel,
+      onEvent: (_) {},
+    );
+
+    stdout1.add(
+      utf8.encode(
+        '{"type":"step_start","sessionID":"ses_r"}\n'
+        '{"type":"permission.asked","interactionId":"int_r"}\n',
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    channel.answer(interactionId: 'int_r', answer: '选 A');
+
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (startCount < 2) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('等待续接进程启动超时');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    stdout2.add(
+      utf8.encode(
+        '{"type":"step_start","sessionID":"ses_r"}\n'
+        '{"type":"text","text":"完成"}\n',
+      ),
+    );
+    await stdout2.close();
+    exit2.complete(0);
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.reply, '完成');
+    expect(startCount, 2);
+    expect(capturedArgs[0], <String>['run', '原任务', '--format', 'json']);
+    expect(capturedArgs[1], <String>[
+      'run',
+      '用户回答：选 A\n请基于该回答继续完成原任务',
+      '--format',
+      'json',
+      '--resume',
+      'ses_r',
+    ]);
+  });
+
+  test('resumeFallback 不支持会话续接时返回失败并说明原因', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试无法续接',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: false,
+      streaming: true,
+      interactionTransport: AppInteractionTransport.resumeFallback,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    var startCount = 0;
+    final channel = AppInvokeInputChannel();
+    addTearDown(channel.close);
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async {
+        startCount++;
+        return _FakeProcess(
+          stdout: stdout.stream,
+          exitCode: exit.future,
+          onKill: () {
+            if (!stdout.isClosed) {
+              stdout.close();
+            }
+            if (!exit.isCompleted) {
+              exit.complete(-1);
+            }
+          },
+        );
+      },
+      processKiller: (process) async {
+        if (process is _FakeProcess) {
+          process.onKill?.call();
+        }
+      },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '原任务'},
+      sessionScoped: true,
+      inputChannel: channel,
+      onEvent: (_) {},
+    );
+
+    stdout.add(
+      utf8.encode('{"type":"permission.asked","interactionId":"int_n"}\n'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    channel.answer(interactionId: 'int_n', answer: '选 A');
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.failed);
+    expect(resultValue.message, contains('无法继续'));
+    expect(startCount, 1);
+  });
 }
 
 /// 流式执行测试替身：只提供 invoker 读取的 stdout / stderr / exitCode / kill。

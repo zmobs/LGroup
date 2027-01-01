@@ -159,9 +159,15 @@ class AgentWsClient {
   final Set<String> _canceled = <String>{};
   final StreamController<Map<String, dynamic>> _taskInputController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _interactionExpiredController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   /// 交互回答帧（`bot_task_input`）流：执行层把它转发给正在运行的能力。
   Stream<Map<String, dynamic>> get taskInputs => _taskInputController.stream;
+
+  /// 交互过期帧（`bot_task_interaction_expired`）流：执行层据此终止等待。
+  Stream<Map<String, dynamic>> get interactionExpireds =>
+      _interactionExpiredController.stream;
 
   bool get isConnected => _connection?.isOpen ?? false;
 
@@ -397,6 +403,15 @@ class AgentWsClient {
             interactionId.isNotEmpty &&
             answer is String) {
           _taskInputController.add(Map<String, dynamic>.from(frame));
+        }
+      case kBotTaskInteractionExpiredType:
+        final taskId = frame['taskId'];
+        final interactionId = frame['interactionId'];
+        if (taskId is String &&
+            taskId.isNotEmpty &&
+            interactionId is String &&
+            interactionId.isNotEmpty) {
+          _interactionExpiredController.add(Map<String, dynamic>.from(frame));
         }
       case 'error':
         _handleError(frame);

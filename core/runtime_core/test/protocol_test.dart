@@ -146,6 +146,23 @@ void main() {
       buildTaskStatusFrame(taskId: 't', status: 'failed')['status'],
       'failed',
     );
+    expect(
+      buildTaskStatusFrame(taskId: 't', status: 'waiting_input')['status'],
+      'waiting_input',
+    );
+    expect(
+      buildTaskStatusFrame(taskId: 't', status: 'waiting_approval')['status'],
+      'waiting_approval',
+    );
+    expect(kBotTaskInteractionExpiredType, 'bot_task_interaction_expired');
+    expect(
+      buildInteractionExpiredFrame(taskId: 'tsk_1', interactionId: 'int_1'),
+      <String, dynamic>{
+        'type': 'bot_task_interaction_expired',
+        'taskId': 'tsk_1',
+        'interactionId': 'int_1',
+      },
+    );
     // §6.2：progress 可带 phase/seq；缺省时不写这两个键。
     final progress = buildTaskStatusFrame(
       taskId: 't',

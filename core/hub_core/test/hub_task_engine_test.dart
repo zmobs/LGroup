@@ -1284,4 +1284,295 @@ void main() {
     expect(store.listTaskInteractions(task.id), hasLength(1));
     expect(store.listTaskArtifacts(task.id), hasLength(1));
   });
+
+  test('等待状态流转：progress→waiting→running→result，不设 error 不终态', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_wait_flow'));
+    expect(task.status, 'dispatched');
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'progress',
+        'note': '准备执行',
+        'phase': 'working',
+      }),
+      isTrue,
+    );
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'waiting_input',
+        'note': '等待回答',
+        'phase': 'waiting',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_wait_flow',
+          'kind': 'question',
+          'prompt': '继续？',
+        },
+      }),
+      isTrue,
+    );
+    var current = store.getTask(task.id)!;
+    expect(current.status, 'waiting_input');
+    expect(current.isActive, isTrue);
+    expect(current.isTerminal, isFalse);
+    expect(current.error, isNull);
+    expect(current.progress, '等待回答');
+    expect(
+      store.getTaskInteraction(task.id, 'int_wait_flow')!['status'],
+      'pending',
+    );
+    expect(store.listEvents(task.id).last.kind, 'status');
+    expect(store.listEvents(task.id).last.payload['status'], 'waiting_input');
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_progress',
+        'taskId': task.id,
+        'note': '继续执行',
+        'phase': 'tool_call',
+      }),
+      isTrue,
+    );
+    current = store.getTask(task.id)!;
+    expect(current.status, 'running');
+    expect(current.error, isNull);
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'waiting_approval',
+        'note': '等待审批',
+      }),
+      isTrue,
+    );
+    current = store.getTask(task.id)!;
+    expect(current.status, 'waiting_approval');
+    expect(current.isActive, isTrue);
+    expect(current.error, isNull);
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'running',
+        'note': '已批准执行',
+      }),
+      isTrue,
+    );
+    expect(store.getTask(task.id)!.status, 'running');
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_result',
+        'taskId': task.id,
+        'status': 'success',
+        'preview': '完成',
+      }),
+      isTrue,
+    );
+    current = store.getTask(task.id)!;
+    expect(current.status, 'success');
+    expect(current.isTerminal, isTrue);
+  });
+
+  test('waiting 任务回答交互后转回 running 并用最新任务广播', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_wait_answer'));
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'waiting_input',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_wait_answer',
+          'kind': 'question',
+          'prompt': '继续？',
+          'options': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'yes', 'label': '是'},
+          ],
+        },
+      }),
+      isTrue,
+    );
+    expect(store.getTask(task.id)!.status, 'waiting_input');
+
+    final emitted = <Map<String, dynamic>>[];
+    final sub = events.stream.listen(emitted.add);
+    addTearDown(sub.cancel);
+    emitted.clear();
+    port.sent.clear();
+
+    final resolved = await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_wait_answer',
+      answer: 'yes',
+      resolvedBy: 'ui:1',
+    );
+    expect(resolved!['status'], 'answered');
+    final current = store.getTask(task.id)!;
+    expect(current.status, 'running');
+    expect(current.error, isNull);
+    expect(port.sent.single.frame['type'], 'bot_task_input');
+    expect(port.sent.single.frame['answer'], 'yes');
+
+    await Future<void>.delayed(Duration.zero);
+    final updates = emitted
+        .where((item) => item['type'] == 'task.updated')
+        .toList();
+    expect(updates, isNotEmpty);
+    final lastTask = Map<String, dynamic>.from(
+      updates.last['task'] as Map<dynamic, dynamic>,
+    );
+    expect(lastTask['status'], 'running');
+  });
+
+  test('waiting 任务到期收敛 timeout 并关闭挂起交互，dispatched/running 不收敛', () async {
+    port.transports['dev_1'] = 'lan';
+    final waitingInput = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_wi_timeout',
+      actionId: 'diary.list',
+      ownerTerminalId: 'dev_1',
+      transport: 'lan',
+      status: 'waiting_input',
+      expiresAtMs: now + 100,
+    );
+    store.createTaskInteraction(
+      taskId: waitingInput.id,
+      interaction: const <String, dynamic>{
+        'interactionId': 'int_wi_timeout',
+        'kind': 'question',
+        'prompt': '继续？',
+      },
+      messageId: 'int_int_wi_timeout',
+    );
+    final waitingApproval = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_wa_timeout',
+      actionId: 'diary.list',
+      ownerTerminalId: 'dev_1',
+      transport: 'lan',
+      status: 'waiting_approval',
+      expiresAtMs: now + 100,
+    );
+    final dispatched = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_disp_timeout',
+      actionId: 'diary.list',
+      ownerTerminalId: 'dev_1',
+      transport: 'lan',
+      status: 'dispatched',
+      expiresAtMs: now + 100,
+    );
+    final running = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_run_timeout',
+      actionId: 'diary.list',
+      ownerTerminalId: 'dev_1',
+      transport: 'lan',
+      status: 'running',
+      expiresAtMs: now + 100,
+    );
+
+    now += 200;
+    final sweep = engine.sweepExpired();
+    expect(sweep.timedOutTasks, 2);
+    expect(store.getTask(waitingInput.id)!.status, 'timeout');
+    expect(store.getTask(waitingInput.id)!.error, '任务超时');
+    expect(store.getTask(waitingApproval.id)!.status, 'timeout');
+    expect(store.getTask(dispatched.id)!.status, 'dispatched');
+    expect(store.getTask(running.id)!.status, 'running');
+    expect(
+      store.getTaskInteraction(waitingInput.id, 'int_wi_timeout')!['status'],
+      'expired',
+    );
+    expect(
+      store.listActiveTasks().map((task) => task.id),
+      containsAll(<String>[dispatched.id, running.id]),
+    );
+    expect(
+      store.listActiveTasks().map((task) => task.id),
+      isNot(contains(waitingInput.id)),
+    );
+  });
+
+  test('交互过期通知执行端：sweep 发送 bot_task_interaction_expired，离线静默', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(
+      request(trigger: 'msg_int_expired_frame'),
+    );
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'waiting_input',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_expired_frame',
+          'kind': 'question',
+          'prompt': '继续？',
+          'expiresAt': now + 50,
+        },
+      }),
+      isTrue,
+    );
+    port.sent.clear();
+    now += 100;
+    engine.sweepExpired();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      store.getTaskInteraction(task.id, 'int_expired_frame')!['status'],
+      'expired',
+    );
+    final frames = port.sent
+        .where((item) => item.frame['type'] == 'bot_task_interaction_expired')
+        .toList();
+    expect(frames, hasLength(1));
+    expect(frames.single.peerId, 'dev_1');
+    expect(frames.single.transport, 'lan');
+    expect(frames.single.frame['taskId'], task.id);
+    expect(frames.single.frame['interactionId'], 'int_expired_frame');
+
+    final offlineTask = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_int_expired_offline',
+      actionId: 'diary.list',
+      ownerTerminalId: 'dev_1',
+      transport: 'lan',
+      status: 'waiting_input',
+    );
+    store.createTaskInteraction(
+      taskId: offlineTask.id,
+      interaction: <String, dynamic>{
+        'interactionId': 'int_expired_offline',
+        'kind': 'question',
+        'prompt': '继续？',
+        'expiresAt': now + 50,
+      },
+      messageId: 'int_int_expired_offline',
+    );
+    port.transports.remove('dev_1');
+    port.sent.clear();
+    now += 100;
+    engine.sweepExpired();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      store.getTaskInteraction(
+        offlineTask.id,
+        'int_expired_offline',
+      )!['status'],
+      'expired',
+    );
+    expect(
+      port.sent.where(
+        (item) => item.frame['type'] == 'bot_task_interaction_expired',
+      ),
+      isEmpty,
+    );
+  });
 }

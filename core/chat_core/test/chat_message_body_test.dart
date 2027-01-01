@@ -177,6 +177,8 @@ void main() {
       );
       expect((parsed.body as ChatProgressBody).phase, 'tool_call');
       expect(chatRunStateLabel('tool_call'), '调用工具');
+      expect(chatRunStateLabel('waiting_input'), '待回答');
+      expect(chatRunStateLabel('waiting_approval'), '待确认');
       expect(chatRunStateLabel('step-finish'), 'step-finish');
       expect(chatRunStateLabel(''), '');
     });
