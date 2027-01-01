@@ -32,7 +32,7 @@ class BackupOverviewCard extends StatelessWidget {
           const BackupSectionTitle(
             icon: Icons.inventory_2_outlined,
             title: '备份内容',
-            subtitle: '日记、附件、资料库（相册/视频库/文档库/其他附件）、网址收藏、软件安装包和密码库都会纳入备份。',
+            subtitle: '日记、附件、资料库（照片/视频/文档/其他文件）、网址收藏、软件安装包和密码库都会纳入备份。',
           ),
           const SizedBox(height: 14),
           Text(

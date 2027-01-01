@@ -21,6 +21,18 @@
 > 实现见 `lib/widgets/library_drag_feedback.dart`、`lib/models/library_drag_payload.dart`
 > 与 `lib/screens/library_page.dart` 的 `_dropItemsToFolder` / `_commitMoveToFolder`。
 
+> **后续调整（2027-01-01）**：分类展示改为「类型总览页 → 类型子页」。顶部四桶页签与
+> 「混合」取消，首页是四张类型卡片（照片 / 视频 / 文档 / 其他文件，数量 + 最近条目预览），
+> 点卡片进入类型子页；子页左栏 = 全部<类型> / 未分类 / 文件夹树（默认落未分类），
+> 「默认文件夹」改名「未分类」，「全部」节点文案为 `全部<类型>`（其他文件为 `全部文件`）。
+> 「日记引用」不再是左栏节点，改为总览页页头入口「按日历看」的跨类型月历视窗
+> （只读，按引用日期汇总；`LibraryReferenceIndex` 新增 `referencedDates` / `itemIdsByDate()`）。
+> `LibraryBucket.label` 改名：相册→照片、视频库→视频、文档库→文档、其他附件→其他文件
+> （`databaseValue`、schema 与插件 `library.*` 契约不变）。资料库条目打开统一走
+> `FileOpenRegistry`（实现 `FileOpenHost`，与 `files_page.dart` 共用
+> `widgets/file_open_handler_dialog.dart`），heic/heif 改交系统默认程序。
+> 删除 `widgets/library_bucket_tabs.dart` 与 `widgets/library_diary_reference_list.dart`。
+
 ---
 
 ## 1. 已确认的决策

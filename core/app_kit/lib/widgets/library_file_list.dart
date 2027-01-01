@@ -4,17 +4,15 @@ import '../core/design_tokens.dart';
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
 import '../models/library_drag_payload.dart';
-import '../models/library_bucket.dart';
 import '../models/library_item.dart';
 import 'library_drag_feedback.dart';
 
 enum _FileAction { open, reveal, delete }
 
-/// 资料库的列表视图（混合 / 视频库 / 文档库 / 其他附件共用）。
+/// 资料库的列表视图（视频 / 文档 / 其他文件共用）。
 ///
 /// 只负责把 [items] 画成行并转发点击/长按/菜单动作，
-/// 导入、删除、移动等编排都在 `LibraryPage`。[showBucket] 为真时在行首
-/// 标出所属桶，用于混合视图区分四种类型。
+/// 导入、删除、移动等编排都在 `LibraryPage`。
 class LibraryFileList extends StatelessWidget {
   const LibraryFileList({
     super.key,
@@ -30,7 +28,6 @@ class LibraryFileList extends StatelessWidget {
     required this.onToggleSelection,
     required this.onLongPressItem,
     required this.dragIdsOf,
-    this.showBucket = false,
   });
 
   final List<LibraryItem> items;
@@ -51,9 +48,6 @@ class LibraryFileList extends StatelessWidget {
 
   /// 拖拽该项时应携带的条目 id：命中多选则整批，否则只有自己。
   final Set<String> Function(LibraryItem item) dragIdsOf;
-
-  /// 混合视图下在文件名后标出所属桶。
-  final bool showBucket;
 
   @override
   Widget build(BuildContext context) {
@@ -137,10 +131,6 @@ class LibraryFileList extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (showBucket) ...[
-                          const SizedBox(width: AppSpacing.xs),
-                          _BucketTag(label: _bucketLabel(item.bucket)),
-                        ],
                       ],
                     ),
                     if (subtitle.isNotEmpty) ...[
@@ -190,13 +180,6 @@ class LibraryFileList extends StatelessWidget {
     );
   }
 
-  String _bucketLabel(LibraryBucket bucket) => switch (bucket) {
-    LibraryBucket.photo => '相册',
-    LibraryBucket.video => '视频',
-    LibraryBucket.document => '文档',
-    LibraryBucket.attachment => '附件',
-  };
-
   Widget _buildRowMenu(LibraryItem item) {
     return PopupMenuButton<_FileAction>(
       tooltip: '更多操作',
@@ -224,32 +207,6 @@ class LibraryFileList extends StatelessWidget {
           ),
         ];
       },
-    );
-  }
-}
-
-/// 混合视图里标出一行的类型归属。
-class _BucketTag extends StatelessWidget {
-  const _BucketTag({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: scheme.secondaryContainer.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(AppRadii.xs),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: AppTextSizes.small,
-          color: scheme.onSecondaryContainer,
-        ),
-      ),
     );
   }
 }

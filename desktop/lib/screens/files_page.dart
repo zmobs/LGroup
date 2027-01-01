@@ -17,6 +17,7 @@ import 'package:lgroup_app_kit/services/project_file_service.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
+import 'package:lgroup_app_kit/widgets/file_open_handler_dialog.dart';
 import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/project_file_tree.dart';
@@ -330,38 +331,11 @@ class _FilesPageState extends State<FilesPage> implements FileOpenHost {
     if (!mounted) {
       return;
     }
-    final choice = await _chooseOpenHandler(handlers);
+    final choice = await showFileOpenHandlerPicker(context, handlers);
     if (!mounted || choice == null) {
       return;
     }
     await choice.open(FileOpenInvocation(path: normalized, host: this));
-  }
-
-  /// 展示该文件可用的打开实现器，让用户选择非默认方式。
-  Future<FileOpenHandler?> _chooseOpenHandler(List<FileOpenHandler> handlers) {
-    return showDialog<FileOpenHandler>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('选择打开方式'),
-        children: [
-          for (final handler in handlers)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(handler),
-              child: Row(
-                children: [
-                  Icon(switch (handler.origin) {
-                    FileOpenOrigin.builtIn => Icons.description_outlined,
-                    FileOpenOrigin.plugin => Icons.extension_outlined,
-                    FileOpenOrigin.system => Icons.launch_outlined,
-                  }, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(handler.label)),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
   }
 
   @override

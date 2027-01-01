@@ -27,7 +27,7 @@ class LibraryFolderEntry {
 class LibraryNodeTree {
   const LibraryNodeTree._();
 
-  static const String defaultFolderLabel = '默认文件夹';
+  static const String defaultFolderLabel = '未分类';
 
   /// 把文件夹摊平成带层级和路径的行。
   ///
@@ -154,40 +154,33 @@ class LibraryNodeTree {
     return {for (final folder in folders) folder.id: countFor(folder.id)};
   }
 
-  /// 拼装左栏节点：三个视图节点（默认文件夹 / 日记引用 / 全部）+ 实体文件夹树。
+  /// 拼装左栏节点：两个视图节点（全部 / 未分类）+ 实体文件夹树。
   ///
-  /// 「默认文件夹」（未分类）是最常用的入口，放在视图组首位；「全部」只是跨文件夹
-  /// 的全量视图，排在视图组末尾，不抢默认焦点。
-  /// [typeLabel] 是当前类型的展示文案（如「混合」「相册」），用于视图副标题。
+  /// 「全部」是当前类型跨文件夹的全量视图，排在最上；「未分类」承接未放进文件夹的
+  /// 条目。页面默认选中「未分类」。
+  /// [typeLabel] 是当前类型的展示文案（如「照片」「文档」）。
   static List<LibraryNode> build({
     required List<LibraryGroup> folders,
     required int bucketAllCount,
-    required int diaryCount,
     required int defaultFolderCount,
     required Map<String, int> folderCounts,
     String typeLabel = '全部类型',
   }) {
+    final allLabel = typeLabel == '其他文件' ? '全部文件' : '全部$typeLabel';
     return <LibraryNode>[
+      LibraryNode(
+        kind: LibraryNodeKind.bucketAll,
+        id: libraryAllViewId,
+        name: allLabel,
+        subtitle: '跨文件夹',
+        count: bucketAllCount,
+      ),
       LibraryNode(
         kind: LibraryNodeKind.defaultFolder,
         id: libraryDefaultFolderId,
         name: defaultFolderLabel,
         subtitle: '未放进文件夹的文件',
         count: defaultFolderCount,
-      ),
-      LibraryNode(
-        kind: LibraryNodeKind.diaryView,
-        id: libraryDiaryViewId,
-        name: '日记引用',
-        subtitle: '$typeLabel · 按最近引用日期',
-        count: diaryCount,
-      ),
-      LibraryNode(
-        kind: LibraryNodeKind.bucketAll,
-        id: libraryAllViewId,
-        name: '全部',
-        subtitle: '$typeLabel · 跨文件夹',
-        count: bucketAllCount,
       ),
       for (final entry in orderedFolders(folders))
         LibraryNode(

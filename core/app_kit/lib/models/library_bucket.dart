@@ -3,10 +3,10 @@
 /// 归属完全由「后缀 → 桶」的全局规则表决定（见 `data/library_type_rules.dart`），
 /// 页面、导入、迁移都走同一份判定，不再有第二套 `space` / `folder_type`。
 enum LibraryBucket {
-  photo('photo', '相册'),
-  video('video', '视频库'),
-  document('document', '文档库'),
-  attachment('attachment', '其他附件');
+  photo('photo', '照片'),
+  video('video', '视频'),
+  document('document', '文档'),
+  attachment('attachment', '其他文件');
 
   const LibraryBucket(this.databaseValue, this.label);
 

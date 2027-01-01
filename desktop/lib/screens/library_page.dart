@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
@@ -19,33 +20,38 @@ import 'package:lgroup_app_kit/models/library_node.dart';
 import 'package:lgroup_app_kit/services/library/library_node_tree.dart';
 import 'package:lgroup_app_kit/services/library/library_reference_index.dart';
 import 'package:lgroup_app_kit/services/library/library_thumbnail_service.dart';
+import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/project_file_service.dart';
 import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/file_open_handler_dialog.dart';
 import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
-import 'package:lgroup_app_kit/widgets/library_bucket_tabs.dart';
+import 'package:lgroup_app_kit/widgets/library_calendar_view.dart';
 import 'package:lgroup_app_kit/widgets/library_context_menu.dart';
-import 'package:lgroup_app_kit/widgets/library_diary_reference_list.dart';
 import 'package:lgroup_app_kit/widgets/library_file_list.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_picker.dart';
 import 'package:lgroup_app_kit/widgets/library_grid.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_rail.dart';
 import 'package:lgroup_app_kit/widgets/library_group_dialog.dart';
 import 'package:lgroup_app_kit/widgets/library_selection_bar.dart';
+import 'package:lgroup_app_kit/widgets/library_type_overview.dart';
 import 'package:lgroup_app_kit/widgets/library_type_rules_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/screenshot_overlay.dart';
 
-/// 资料库：类型轴（混合 + 四个互斥桶）× 范围轴（三个派生视图 + 文件夹树）。
+/// 资料库页的三个视图。
+enum _LibraryView { overview, bucket, calendar }
+
+/// 资料库：类型总览 → 类型子页（左栏 全部 / 未分类 / 文件夹树），另有日历引用视窗。
 ///
-/// 桶由全局后缀规则决定（见 `data/library_type_rules.dart`）；`_bucket` 为 null
-/// 表示「混合」——不按类型筛，跨四个桶一起看。左栏顶部是三个派生视图
-/// （全部 / 日记引用 / 默认文件夹），下方才是单归属的自定义文件夹。
-/// 日记引用与类型轴是叉积：选相册时只看被引用的图片，混合时看全部引用。
+/// 首页是四张类型卡片（照片 / 视频 / 文档 / 其他文件）；点卡片进入该类型的
+/// 子页，按文件夹整理、搜索、导入、截图都在子页里。日记引用不再做左栏类目，
+/// 而是从总览页进入的「按日历看」月历视窗，按引用日期跨类型汇总。
+/// 条目打开统一走 [FileOpenRegistry]（与「文件」页同一套实现器）。
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
@@ -54,6 +60,7 @@ class LibraryPage extends StatefulWidget {
     this.isActive = true,
     this.onChanged,
     this.onOpenTextFile,
+    this.onOpenWithPlugin,
     this.screenCapture = const ScreenCaptureService(),
     this.readLibraryViewMode,
     this.writeLibraryViewMode,
@@ -61,13 +68,17 @@ class LibraryPage extends StatefulWidget {
 
   final Directory dataDirectory;
 
-  /// 初始类型；null 表示混合（默认）。
+  /// 初始类型；null 表示落在类型总览页。
   final LibraryBucket? initialBucket;
   final bool isActive;
   final VoidCallback? onChanged;
 
-  /// 双击文本类条目时交给工作区打开；为空则用系统默认程序。
+  /// 文本类条目交给工作区打开；为空则用系统默认程序。
   final ValueChanged<String>? onOpenTextFile;
+
+  /// 交给已安装插件打开；插件打开方式由 manifest.fileOpeners 注册。
+  final Future<void> Function(PluginFileOpenOpener opener, String path)?
+  onOpenWithPlugin;
 
   /// 截图能力；测试里换成假实现，避免真的去抓屏幕。
   final ScreenCaptureService screenCapture;
@@ -80,15 +91,18 @@ class LibraryPage extends StatefulWidget {
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends State<LibraryPage> {
+class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
   final TextEditingController _searchController = TextEditingController();
 
   late LibraryService _service;
 
-  /// 当前类型；null 表示混合（不按类型筛）。
-  late LibraryBucket? _bucket;
+  /// 当前视图；默认落在类型总览页（传了 initialBucket 时直接进类型子页）。
+  _LibraryView _view = _LibraryView.overview;
 
-  /// 左栏统一选择态；默认落在「默认文件夹」。
+  /// 当前类型；仅类型子页非空。
+  LibraryBucket? _bucket;
+
+  /// 左栏统一选择态；默认落在「未分类」。
   LibrarySelection _selection = const LibraryDefaultFolderSelection();
   List<LibraryItem> _items = const <LibraryItem>[];
   List<LibraryGroup> _folders = const <LibraryGroup>[];
@@ -111,7 +125,11 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void initState() {
     super.initState();
-    _bucket = widget.initialBucket;
+    final initialBucket = widget.initialBucket;
+    if (initialBucket != null) {
+      _bucket = initialBucket;
+      _view = _LibraryView.bucket;
+    }
     _service = LibraryService.sharedFor(widget.dataDirectory)
       ..addListener(_handleServiceChanged);
     _thumbnails = LibraryThumbnailService(dataDirectory: widget.dataDirectory);
@@ -174,12 +192,10 @@ class _LibraryPageState extends State<LibraryPage> {
     _ => null,
   };
 
-  bool get _diaryView => _selection is LibraryDiarySelection;
+  /// 当前类型的展示文案，用于左栏节点。
+  String get _typeLabel => _bucket?.label ?? '全部';
 
-  /// 当前类型的展示文案，用于视图副标题。
-  String get _typeLabel => _bucket?.label ?? '混合';
-
-  /// 条目是否落在当前类型轴内；混合时不按类型过滤。
+  /// 条目是否落在当前类型内；不在类型子页时不按类型过滤。
   bool _inType(LibraryItem item) => _bucket == null || item.bucket == _bucket;
 
   String get _selectedNodeId => _selection.nodeId;
@@ -198,10 +214,6 @@ class _LibraryPageState extends State<LibraryPage> {
     return switch (_selection) {
       LibraryBucketAllSelection() =>
         bucket == null ? '全部文件' : '${bucket.label} · 全部文件',
-      LibraryDiarySelection() =>
-        bucket == null
-            ? '日记引用 · 全部类型 · 按最近引用日期'
-            : '日记引用 · ${bucket.label} · 按最近引用日期',
       LibraryDefaultFolderSelection() => LibraryNodeTree.defaultFolderLabel,
       LibraryFolderSelection(:final folderId) =>
         _folderPathById(folderId) ?? '文件夹',
@@ -254,10 +266,31 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  void _switchBucket(LibraryBucket? bucket) {
+  void _openOverview() {
     setState(() {
+      _view = _LibraryView.overview;
+      _bucket = null;
+      _selectedIds = <String>{};
+      _selectionMode = false;
+    });
+  }
+
+  void _openBucket(LibraryBucket bucket) {
+    setState(() {
+      _view = _LibraryView.bucket;
       _bucket = bucket;
-      // 类型与范围是正交的：切类型时保留当前范围（含日记引用），只清掉选择态。
+      _selection = const LibraryDefaultFolderSelection();
+      _selectedIds = <String>{};
+      _selectionMode = false;
+      _query = '';
+      _searchController.clear();
+    });
+  }
+
+  void _openCalendar() {
+    setState(() {
+      _view = _LibraryView.calendar;
+      _bucket = null;
       _selectedIds = <String>{};
       _selectionMode = false;
     });
@@ -267,7 +300,6 @@ class _LibraryPageState extends State<LibraryPage> {
     setState(() {
       _selection = switch (node.kind) {
         LibraryNodeKind.bucketAll => const LibraryBucketAllSelection(),
-        LibraryNodeKind.diaryView => const LibraryDiarySelection(),
         LibraryNodeKind.defaultFolder => const LibraryDefaultFolderSelection(),
         LibraryNodeKind.folder => LibraryFolderSelection(node.id),
       };
@@ -300,9 +332,24 @@ class _LibraryPageState extends State<LibraryPage> {
   int get _defaultFolderCount =>
       LibraryNodeTree.defaultFolderCount(_folders, _items, _bucket);
 
-  /// 「全部」视图在当前类型下的条目数；混合时为全库总数。
+  /// 「全部」视图在当前类型下的条目数。
   int get _bucketAllCount =>
       _bucket == null ? _items.length : (_bucketCounts[_bucket] ?? 0);
+
+  /// 每个类型最近导入的前 3 条，供类型总览卡片预览。
+  Map<LibraryBucket, List<LibraryItem>> get _recentByBucket {
+    final result = <LibraryBucket, List<LibraryItem>>{};
+    for (final item in _items) {
+      result.putIfAbsent(item.bucket, () => <LibraryItem>[]).add(item);
+    }
+    for (final list in result.values) {
+      list.sort((a, b) => b.importedAt.compareTo(a.importedAt));
+      if (list.length > 3) {
+        list.removeRange(3, list.length);
+      }
+    }
+    return result;
+  }
 
   Set<String> _subtreeIds(String folderId) =>
       LibraryNodeTree.subtreeIds(_folders, folderId);
@@ -319,10 +366,6 @@ class _LibraryPageState extends State<LibraryPage> {
     final query = _query.trim().toLowerCase();
     final knownFolderIds = <String>{for (final folder in _folders) folder.id};
     Iterable<LibraryItem> base = switch (_selection) {
-      // 日记引用与类型轴是叉积：混合看全部引用，选中某桶只看该桶的引用。
-      LibraryDiarySelection() => _items.where(
-        (item) => _inType(item) && _references.countFor(item.id) > 0,
-      ),
       LibraryBucketAllSelection() => _items.where(_inType),
       LibraryDefaultFolderSelection() => _items.where(
         (item) =>
@@ -331,9 +374,9 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
       LibraryFolderSelection(:final folderId) => _itemsInFolder(folderId),
     };
-    // 有关键词时跨文件夹搜索当前类型：默认文件夹里搜不到已归档的文件
-    // 会让人以为文件丢了。日记引用仍只在被引用且符合当前类型的条目里搜。
-    if (!_diaryView && query.isNotEmpty) {
+    // 有关键词时跨文件夹搜索当前类型：未分类里搜不到已归档的文件
+    // 会让人以为文件丢了。
+    if (query.isNotEmpty) {
       base = _items.where(_inType);
     }
     final filtered = [
@@ -343,23 +386,9 @@ class _LibraryPageState extends State<LibraryPage> {
             item.note.toLowerCase().contains(query))
           item,
     ];
-    if (_diaryView) {
-      filtered.sort((a, b) {
-        final left = _references.latestDateKey(a.id) ?? '';
-        final right = _references.latestDateKey(b.id) ?? '';
-        final byDate = right.compareTo(left);
-        return byDate != 0 ? byDate : b.importedAt.compareTo(a.importedAt);
-      });
-    } else {
-      filtered.sort((a, b) => b.importedAt.compareTo(a.importedAt));
-    }
+    filtered.sort((a, b) => b.importedAt.compareTo(a.importedAt));
     return filtered;
   }
-
-  /// 当前类型下被引用的条目数（去重），跟随类型轴做叉积。
-  int get _diaryCount => _items
-      .where((item) => _inType(item) && _references.countFor(item.id) > 0)
-      .length;
 
   String? _folderPathById(String folderId) => _folderPaths[folderId];
 
@@ -505,7 +534,7 @@ class _LibraryPageState extends State<LibraryPage> {
   /// 截完的临时文件只用来走现有的导入链路（复制进对象库、按后缀归桶、
   /// 内容去重），导入后立刻删掉，资料库里留下的是副本。
   Future<void> _takeScreenshot() async {
-    if (_capturing || _importing || _diaryView) {
+    if (_capturing || _importing) {
       return;
     }
     setState(() => _capturing = true);
@@ -622,9 +651,9 @@ class _LibraryPageState extends State<LibraryPage> {
       setState(() {
         _searchController.clear();
         _query = '';
-        // 保持当前范围；混合态下截图本来就在视野里，保持混合。
-        // 具体桶下若截图属于别的桶则切过去，否则刚存的东西不在视野里。
-        if (_bucket != null && _bucket != item.bucket) {
+        // 保持当前视图；类型子页下若截图属于别的类型则切过去，
+        // 否则刚存的东西不在视野里。
+        if (_view == _LibraryView.bucket && _bucket != item.bucket) {
           _bucket = item.bucket;
         }
       });
@@ -646,9 +675,9 @@ class _LibraryPageState extends State<LibraryPage> {
   // 条目操作
   // ---------------------------------------------------------------------------
 
-  Future<void> _openItem(LibraryItem item) async {
-    final path = _service.absolutePathOf(item);
-    if (item.isImage) {
+  @override
+  Future<void> previewInPage(String path) async {
+    if (ProjectFileService.isImageFile(path)) {
       await ImageViewerDialog.show(
         context,
         path: path,
@@ -656,14 +685,76 @@ class _LibraryPageState extends State<LibraryPage> {
       );
       return;
     }
-    // 只要内容类型是文本就交给工作区编辑器，不再要求必须落在「文档库」：
-    // .pem / .json / .log / 源码等默认进「其他附件」，之前会去找系统默认程序，
-    // 没关联时表现为「打不开」。
-    if (ProjectFileService.isTextFile(path) && widget.onOpenTextFile != null) {
-      widget.onOpenTextFile!(path);
+    final openText = widget.onOpenTextFile;
+    if (openText != null) {
+      openText(path);
       return;
     }
-    await const ShellService().openPath(path);
+    await openSystem(path);
+  }
+
+  @override
+  Future<void> openSystem(String path) async {
+    try {
+      await const ShellService().openPath(path);
+    } on ShellException catch (error) {
+      AppLogger.instance.warn('Library', '系统打开失败：$path', error: error);
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Library',
+        '系统打开失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('无法打开文件：$error');
+      }
+    }
+  }
+
+  @override
+  Future<void> openWithPlugin(PluginFileOpenOpener opener, String path) async {
+    final handler = widget.onOpenWithPlugin;
+    if (handler == null) {
+      if (mounted) {
+        context.showAppError('当前环境无法调用插件「${opener.pluginName}」');
+      }
+      return;
+    }
+    try {
+      await handler(opener, path);
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Library',
+        '交给插件打开失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('无法用「${opener.displayLabel}」打开：$error');
+      }
+    }
+  }
+
+  Future<void> _openItem(LibraryItem item) async {
+    final path = _service.absolutePathOf(item);
+    final handlers = FileOpenRegistry.handlersForPath(path);
+    final primary = handlers.first;
+    if (primary.origin == FileOpenOrigin.builtIn || handlers.length == 1) {
+      await primary.open(FileOpenInvocation(path: path, host: this));
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final choice = await showFileOpenHandlerPicker(context, handlers);
+    if (!mounted || choice == null) {
+      return;
+    }
+    await choice.open(FileOpenInvocation(path: path, host: this));
   }
 
   Future<void> _revealItem(LibraryItem item) async {
@@ -921,7 +1012,7 @@ class _LibraryPageState extends State<LibraryPage> {
       hasFolder: _items.any(
         (candidate) => ids.contains(candidate.id) && candidate.folderId != null,
       ),
-      allowDelete: !_diaryView,
+      allowDelete: true,
       canDelete: ids.every((id) => _references.countFor(id) == 0),
     );
     if (!mounted || action == null) {
@@ -954,7 +1045,6 @@ class _LibraryPageState extends State<LibraryPage> {
     return LibraryNodeTree.build(
       folders: _folders,
       bucketAllCount: _bucketAllCount,
-      diaryCount: _diaryCount,
       defaultFolderCount: _defaultFolderCount,
       folderCounts: _folderCounts,
       typeLabel: _typeLabel,
@@ -1026,49 +1116,115 @@ class _LibraryPageState extends State<LibraryPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PageHeader(
-            title: '资料库',
-            subtitle: compact
-                ? '按类型与文件夹查看；窄栏下文件夹与更多操作收进按钮。'
-                : '按类型混合或分库查看；左栏三个视图聚合，文件夹单归属；日记引用跟随当前类型。',
-            search: _buildSearchField(scheme, width: null),
-            actions: _headerActions(scheme),
-          ),
+          _buildHeader(scheme, compact),
           const SizedBox(height: AppSpacing.md),
-          LibraryBucketTabs(
-            selected: _bucket,
-            counts: _bucketCounts,
-            onSelected: _switchBucket,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Expanded(
-            child: compact
-                ? _buildBody(scheme)
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LibraryFolderRail(
-                        nodes: _currentNodes(),
-                        selectedNodeId: _selectedNodeId,
-                        onSelect: _selectNode,
-                        onCreate: () =>
-                            unawaited(_createFolder(_selectedFolder)),
-                        onEdit: (folder) => unawaited(_editFolder(folder)),
-                        onDelete: (folder) => unawaited(_deleteFolder(folder)),
-                        onDropItems: (folderId, ids) =>
-                            unawaited(_dropItemsToFolder(folderId, ids)),
-                      ),
-                      const SizedBox(width: AppSpacing.lg),
-                      VerticalDivider(
-                        width: 1,
-                        color: scheme.outlineVariant.withValues(alpha: 0.4),
-                      ),
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(child: _buildBody(scheme)),
-                    ],
-                  ),
-          ),
+          Expanded(child: _buildContent(scheme, compact)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(ColorScheme scheme, bool compact) {
+    switch (_view) {
+      case _LibraryView.overview:
+        return PageHeader(
+          title: '资料库',
+          subtitle: compact
+              ? '按类型查看；按日历看被日记引用的文件。'
+              : '按类型总览查看；进入某一类型后再用文件夹整理；日记引用在「按日历看」里按日期汇总。',
+          actions: _headerActions(scheme, includeCalendar: true),
+        );
+      case _LibraryView.bucket:
+        final bucket = _bucket;
+        return PageHeader(
+          leading: _backButton(),
+          title: bucket?.label ?? '资料库',
+          subtitle: '按文件夹整理；搜索范围为本类型跨文件夹。',
+          search: _buildSearchField(scheme, width: null),
+          actions: _headerActions(scheme, includeCalendar: false),
+        );
+      case _LibraryView.calendar:
+        return PageHeader(
+          leading: _backButton(),
+          title: '按日历看',
+          subtitle: compact ? '日记里引用的文件按日期汇总。' : '日记里被引用的资料库文件，按引用日期汇总；跨类型，只读。',
+        );
+    }
+  }
+
+  Widget _backButton() {
+    return IconButton(
+      tooltip: '返回类型总览',
+      visualDensity: VisualDensity.compact,
+      onPressed: _openOverview,
+      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+    );
+  }
+
+  Widget _buildContent(ColorScheme scheme, bool compact) {
+    if (_view == _LibraryView.bucket) {
+      return compact
+          ? _buildBody(scheme)
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LibraryFolderRail(
+                  nodes: _currentNodes(),
+                  selectedNodeId: _selectedNodeId,
+                  onSelect: _selectNode,
+                  onCreate: () => unawaited(_createFolder(_selectedFolder)),
+                  onEdit: (folder) => unawaited(_editFolder(folder)),
+                  onDelete: (folder) => unawaited(_deleteFolder(folder)),
+                  onDropItems: (folderId, ids) =>
+                      unawaited(_dropItemsToFolder(folderId, ids)),
+                ),
+                const SizedBox(width: AppSpacing.lg),
+                VerticalDivider(
+                  width: 1,
+                  color: scheme.outlineVariant.withValues(alpha: 0.4),
+                ),
+                const SizedBox(width: AppSpacing.lg),
+                Expanded(child: _buildBody(scheme)),
+              ],
+            );
+    }
+    if (_loading) {
+      return const AppSkeletonList(rows: 8);
+    }
+    final error = _error;
+    if (error != null) {
+      return _buildErrorState(error);
+    }
+    if (_view == _LibraryView.calendar) {
+      return LibraryCalendarView(
+        items: _items,
+        references: _references,
+        onOpen: (item) => unawaited(_openItem(item)),
+        onReveal: (item) => unawaited(_revealItem(item)),
+      );
+    }
+    return LibraryTypeOverview(
+      counts: _bucketCounts,
+      recentByBucket: _recentByBucket,
+      pathOf: _service.absolutePathOf,
+      thumbnailOf: (item) =>
+          _thumbnails.thumbnailFor(_service.absolutePathOf(item)),
+      onOpenBucket: _openBucket,
+    );
+  }
+
+  Widget _buildErrorState(String error) {
+    return EmptyState(
+      icon: Icons.folder_off_outlined,
+      title: '资料库读取失败',
+      message: error,
+      action: FilledButton.icon(
+        onPressed: () {
+          setState(() => _loading = true);
+          unawaited(_load());
+        },
+        icon: const Icon(Icons.refresh_rounded, size: 17),
+        label: const Text('重试'),
       ),
     );
   }
@@ -1080,13 +1236,11 @@ class _LibraryPageState extends State<LibraryPage> {
       child: TextField(
         controller: _searchController,
         onChanged: (value) => setState(() => _query = value),
-        style: const TextStyle(fontSize: AppTextSizes.body),
+        style: AppTextStyles.body(scheme),
         decoration: InputDecoration(
           hintText: '搜索文件名或备注',
-          hintStyle: TextStyle(
-            fontSize: AppTextSizes.body,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-          ),
+          hintStyle: AppTextStyles.body(scheme)
+              .copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
           prefixIcon: const Icon(Icons.search_rounded, size: 17),
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(
@@ -1099,9 +1253,18 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  List<PageHeaderAction> _headerActions(ColorScheme scheme) {
-    final actionsDisabled = _importing || _diaryView;
+  List<PageHeaderAction> _headerActions(
+    ColorScheme scheme, {
+    required bool includeCalendar,
+  }) {
+    final actionsDisabled = _importing;
     return <PageHeaderAction>[
+      if (includeCalendar)
+        PageHeaderAction(
+          label: '按日历看',
+          icon: const Icon(Icons.calendar_month_outlined, size: 17),
+          onPressed: _openCalendar,
+        ),
       PageHeaderAction(
         label: '文件类型规则',
         icon: const Icon(Icons.tune_rounded, size: 18),
@@ -1163,14 +1326,12 @@ class _LibraryPageState extends State<LibraryPage> {
           LibrarySelectionBar(
             selectedCount: _selectedIds.length,
             onMoveToFolder: () => unawaited(_moveItemsToFolder(_selectedIds)),
-            onDelete: _diaryView
-                ? null
-                : () => unawaited(
-                    _deleteItems([
-                      for (final item in _items)
-                        if (_selectedIds.contains(item.id)) item,
-                    ]),
-                  ),
+            onDelete: () => unawaited(
+              _deleteItems([
+                for (final item in _items)
+                  if (_selectedIds.contains(item.id)) item,
+              ]),
+            ),
           ),
         Expanded(child: _buildList(scheme)),
       ],
@@ -1195,11 +1356,8 @@ class _LibraryPageState extends State<LibraryPage> {
             _viewLabel,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: AppTextSizes.bodyLarge,
-              fontWeight: FontWeight.w700,
-              color: scheme.onSurface,
-            ),
+            style: AppTextStyles.bodyStrong(scheme)
+                .copyWith(fontWeight: FontWeight.w700),
           ),
         ),
         if (_selectionMode)
@@ -1262,10 +1420,7 @@ class _LibraryPageState extends State<LibraryPage> {
           const SizedBox(width: AppSpacing.sm),
           Text(
             '共 ${_visibleItems.length} 个',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
+            style: AppTextStyles.small(scheme),
           ),
         ],
       ],
@@ -1302,28 +1457,12 @@ class _LibraryPageState extends State<LibraryPage> {
         message: _emptyMessage,
       );
     }
-    if (_diaryView) {
-      return LibraryDiaryReferenceList(
-        items: items,
-        references: _references,
-        selectedIds: _selectedIds,
-        selectionMode: _selectionMode,
-        onOpen: (item) => unawaited(_openItem(item)),
-        onReveal: (item) => unawaited(_revealItem(item)),
-        onContextMenu: (item, position) =>
-            unawaited(_showItemMenu(item, position)),
-        onToggleSelection: _toggleSelection,
-        onLongPressItem: _startSelectionWith,
-        dragIdsOf: _dragIdsOf,
-      );
-    }
     if (_gridView) {
       return LibraryGrid(
         items: items,
         pathOf: _service.absolutePathOf,
         selectedIds: _selectedIds,
         selectionMode: _selectionMode,
-        showBucket: _bucket == null,
         thumbnailOf: (item) =>
             _thumbnails.thumbnailFor(_service.absolutePathOf(item)),
         onOpen: (item) => unawaited(_openItem(item)),
@@ -1342,7 +1481,6 @@ class _LibraryPageState extends State<LibraryPage> {
       selectedIds: _selectedIds,
       selectionMode: _selectionMode,
       subtitleOf: _subtitleOf,
-      showBucket: _bucket == null,
       onOpen: (item) => unawaited(_openItem(item)),
       onReveal: (item) => unawaited(_revealItem(item)),
       onDelete: (item) => unawaited(_deleteItems([item])),
@@ -1357,25 +1495,18 @@ class _LibraryPageState extends State<LibraryPage> {
 
   IconData get _emptyIcon => switch (_selection) {
     LibraryBucketAllSelection() => Icons.inbox_outlined,
-    LibraryDiarySelection() => Icons.calendar_month_outlined,
     LibraryDefaultFolderSelection() => Icons.folder_special_outlined,
     LibraryFolderSelection() => Icons.folder_open_outlined,
   };
 
   String get _emptyTitle => switch (_selection) {
-    LibraryBucketAllSelection() => _bucket == null ? '资料库里还没有文件' : '这个分类里还没有文件',
-    LibraryDiarySelection() =>
-      _bucket == null ? '日记里还没有引用资料库文件' : '这个分类还没有被日记引用',
-    LibraryDefaultFolderSelection() => '默认文件夹里还没有文件',
+    LibraryBucketAllSelection() => '这个类型里还没有文件',
+    LibraryDefaultFolderSelection() => '未分类里还没有文件',
     LibraryFolderSelection() => '这个文件夹里还没有文件',
   };
 
   String get _emptyMessage => switch (_selection) {
-    LibraryBucketAllSelection() => '把文件导入资料库，或到「文件类型」里调整后缀归类。',
-    LibraryDiarySelection() =>
-      _bucket == null
-          ? '在日记里用「从资料库引用」插入文件后，这里会按最近引用日期汇总。'
-          : '切到「混合」看全部引用，或在日记里引用这个分类的文件。',
+    LibraryBucketAllSelection() => '把文件导入资料库，或到「文件类型规则」里调整后缀归类。',
     LibraryDefaultFolderSelection() => '导入时没选文件夹的文件会先放在这里；也可以把文件夹里的文件移回来。',
     LibraryFolderSelection() => '把文件移进来，或在导入时选中这个文件夹。',
   };
@@ -1389,13 +1520,11 @@ class _LibraryPageState extends State<LibraryPage> {
       icon: icon,
       title: title,
       message: message,
-      action: _diaryView
-          ? null
-          : FilledButton.icon(
-              onPressed: _importing ? null : () => unawaited(_importFiles()),
-              icon: const Icon(Icons.library_add_outlined, size: 17),
-              label: const Text('导入文件'),
-            ),
+      action: FilledButton.icon(
+        onPressed: _importing ? null : () => unawaited(_importFiles()),
+        icon: const Icon(Icons.library_add_outlined, size: 17),
+        label: const Text('导入文件'),
+      ),
     );
   }
 

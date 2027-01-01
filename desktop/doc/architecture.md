@@ -158,33 +158,34 @@ diary/YYYY-MM-DD/
 - 提醒：`modules/dashboard/application/reminder_service.dart`（`ReminderService`，保留 `DiaryReminderService` 兼容别名）是唯一数据源，负责 CRUD、到点通知、每日提前提醒去重，以及把旧版提醒行和 `reminders.json` 一次性导入数据库。它不再自建轮询定时器，而是把每条待触发提醒注册成 `modules/task` 的一次性任务（`reminder:<id>`），到点由通用调度器分发并写执行记录；`checkDue()` 只保留为启动补跑与测试入口。
 - 标签：统一模型见 [diary-tags.md](./diary-tags.md)；右上角的「标签」入口把标签搜索与标签管理合并成一个工作区（`screens/diary_tag_dialogs.dart`），标签名会与 Segment 文件头部保持同步（改名/删除时重写文件）。
 
-## 资料库（四桶 + 全局后缀规则）
+## 资料库（四桶 + 全局后缀规则 + 类型总览）
 
-资料库共用一套本地对象库 `library/`：物理文件只存 `library/objects/<sha前2>/<sha3-4>/<sha>.<ext>` 一份，元数据在 `library/library.db`。分类由**全局后缀规则表** `type_rules` 决定：一个后缀只属于一个桶（`photo` 相册 / `video` 视频库 / `document` 文档库 / `attachment` 其他附件），没有规则的后缀兜底到 `attachment`；图片、视频后缀锁定。规则改动会把该后缀的现有条目整体搬到新桶（只改元数据）。三个维度彼此独立：类型 = 四个桶页签，组织 = 左栏统一节点树（默认文件夹 + 自定义文件夹，`items.folder_id` 单归属），日记 = 实时引用索引（跨桶、可重叠）。
+资料库共用一套本地对象库 `library/`：物理文件只存 `library/objects/<sha前2>/<sha3-4>/<sha>.<ext>` 一份，元数据在 `library/library.db`。分类由**全局后缀规则表** `type_rules` 决定：一个后缀只属于一个桶（`photo` 照片 / `video` 视频 / `document` 文档 / `attachment` 其他文件），没有规则的后缀兜底到 `attachment`；图片、视频后缀锁定。规则改动会把该后缀的现有条目整体搬到新桶（只改元数据）。页面按「类型总览 → 类型子页」两段展示：首页是四张类型卡片（数量 + 最近条目预览），进入类型子页后才出现左栏（全部<类型> / 未分类 / 文件夹树）与搜索；日记引用不再是左栏类目，而是总览页入口的「按日历看」月历视窗（跨类型、只读、按引用日期汇总）。
 
 - 日记新附件不再复制到 `diary/<日期>/attachments/`，而是 `LibraryService.importForDiary` 入库后写 `library://item/<id>`，目标桶仍由后缀规则决定。旧附件保持原样，不强制迁移。
-- 「日记引用」是按需扫描 `diary/**/*.md` 得到的视图（`services/library/library_reference_index.dart`，按文件 mtime 缓存），不落库；移除引用即从视图消失。
+- 日记引用是按需扫描 `diary/**/*.md` 得到的索引（`services/library/library_reference_index.dart`，按文件 mtime 缓存，支持 `referencedDates` / `itemIdsByDate()` 按日期聚合），不落库；移除引用即从日历视窗消失。
 - 删除资料库条目先扫描日记 `library://item/<id>` 引用，有引用则阻止；移除日记引用只删 Markdown 行，文件仍保留。
 - 旧 `album/album.db` + `album/originals/` 由 `LibraryMigrator` 一次性并入 `library/`，迁移成功后旧相册改名 `album.db.migrated` 并清理原图；备份扫描在 `library/library.db` 存在时只扫 `library/`，否则继续兼容旧 `album/`。
 - 备份新增 `libraryFile` / `libraryDatabase`，`library.db` 走 SQLite 一致性快照，`dateKey` 固定 `library`。恢复旧备份后由启动迁移并入资料库。
-- 页面：单一 `screens/library_page.dart`，顶部四桶页签（`widgets/library_bucket_tabs.dart`），左侧栏是一棵统一节点树（`widgets/library_folder_rail.dart`，节点由纯函数 `services/library/library_node_tree.dart` 组装，模型在 `models/library_node.dart`），图片网格 `widgets/library_album_grid.dart`，其余三桶共用列表 `widgets/library_file_list.dart`，日记引用视图 `widgets/library_diary_reference_list.dart`；右键菜单 `widgets/library_context_menu.dart`，移动目标选择 `widgets/library_folder_picker.dart`，规则编辑在 `widgets/library_type_rules_dialog.dart`。方案见 [library-buckets-plan.md](./library-buckets-plan.md)。
+- 页面：单一 `screens/library_page.dart`，页内三视图（`overview` 类型总览 / `bucket` 类型子页 / `calendar` 按日历看），不新增路由；入口接线在 `home_shell.dart`（`onOpenTextFile` / `onOpenWithPlugin`）。总览卡片在 `widgets/library_type_overview.dart`；类型子页左栏是一棵统一节点树（`widgets/library_folder_rail.dart`，节点由纯函数 `services/library/library_node_tree.dart` 组装，模型在 `models/library_node.dart`，两个派生节点为「全部<类型>」与「未分类」），内容区图片网格在 `widgets/library_grid.dart`、其余类型共用列表 `widgets/library_file_list.dart`；日历视窗在 `widgets/library_calendar_view.dart` + `widgets/library_reference_day_list.dart`（复用 `widgets/month_calendar.dart`）；右键菜单 `widgets/library_context_menu.dart`，移动目标选择 `widgets/library_folder_picker.dart`，规则编辑在 `widgets/library_type_rules_dialog.dart`。方案见 [library-buckets-plan.md](./library-buckets-plan.md) 与其中的「后续调整（2027-01-01）」。
+- **条目打开统一走 `FileOpenRegistry`**：`LibraryPage` 实现 `FileOpenHost`（图片 → `ImageViewerDialog`，文本 → 工作区编辑器，插件 → `onOpenWithPlugin`，系统 → `ShellService`），`_openItem` 与 `files_page.dart` 同构：`handlersForPath` 的 primary 是内置实现器或只剩一个候选时直接 `open`，否则弹共享的「选择打开方式」对话框（`widgets/file_open_handler_dialog.dart`）。heic/heif 因 `ProjectFileService.isImageFile` 不认而落到系统默认程序（页内本就不能解码）。不要在资料库页按 `item.isImage` / `isTextFile` 另写分发。
 
 ### 三个维度与左栏统一树
 
-资料库页面上有三种切法，但数据性质不同：桶是**规则算出来的分类**，文件夹是**用户写入的归属关系**，日记引用是**运行时扫描出来的派生视图**。前两者持久化在 `library/library.db`，第三者不落库。左栏把它们画成**一棵树**：「本库全部」「日记引用」两个视图节点在上，分隔线之下是「默认文件夹」，用户文件夹挂在它下面。合并展示不改变存储性质——`本库全部`、`日记引用`、`默认文件夹` 都是派生节点，不是 `groups` 表里的行；只有自定义文件夹可以重命名、删除和作为移动目标。
+资料库有三种切法，但数据性质不同：桶是**规则算出来的分类**，文件夹是**用户写入的归属关系**，日记引用是**运行时扫描出来的派生索引**。前两者持久化在 `library/library.db`，第三者不落库。类型子页左栏只画「全部<类型>」「未分类」两个派生节点和用户文件夹树；合并展示不改变存储性质——这三个派生节点都不是 `groups` 表里的行；只有自定义文件夹可以重命名、删除和作为移动目标。
 
 | 切法 | 本质 | 存哪 | 成员互斥性 | 成员由谁改 | 删除后的影响 |
 | --- | --- | --- | --- | --- | --- |
-| 相册 / 视频库 / 文档库 / 其他附件 | 后缀规则算出的分类 | `type_rules`、`items.bucket` | 互斥，一个条目只有一个桶 | 改「文件类型规则」（图片 / 视频锁定） | 改规则把该后缀的条目整体搬桶，不动物理文件 |
-| 本库全部（视图） | 当前桶内的范围视图 | 不落库，按 `items.bucket` 实时过滤 | 与文件夹视图并列，是「不限定文件夹」的范围 | 点左栏节点切换 | 无持久影响 |
-| 默认文件夹（虚拟根） | `folder_id` 为空或悬空（指向已删除文件夹）的条目 | 不落库，`items.folder_id IS NULL` 即成员 | 与自定义文件夹互斥，一个条目要么在某个文件夹、要么在默认文件夹 | 移动文件 / 删除文件夹时自动退回 | 无持久影响，是文件夹的兜底归属 |
-| 文件夹 | 用户写入的归属关系 | `groups` + `items.folder_id` | 单归属，一个条目最多一个文件夹 | 资料库页新建 / 移动 / 改名 | 删文件夹只把成员退回「默认文件夹」，条目仍在（`LibraryDatabase.deleteGroup`） |
-| 日记引用（旧「日记附件」） | 扫描日记正文得到的派生视图 | 不落库，来自日记里的 `library://item/<id>` | 可重叠 0..N 天，且与文件夹并存 | **不在资料库页改**：在日记里插入 / 删除引用 | 日记删掉引用即从视图消失，文件保留 |
+| 照片 / 视频 / 文档 / 其他文件 | 后缀规则算出的分类 | `type_rules`、`items.bucket` | 互斥，一个条目只有一个桶 | 改「文件类型规则」（图片 / 视频锁定） | 改规则把该后缀的条目整体搬桶，不动物理文件 |
+| 全部<类型>（视图） | 当前类型内的范围视图 | 不落库，按 `items.bucket` 实时过滤 | 与文件夹视图并列，是「不限定文件夹」的范围 | 点左栏节点切换 | 无持久影响 |
+| 未分类（虚拟根） | `folder_id` 为空或悬空（指向已删除文件夹）的条目 | 不落库，`items.folder_id IS NULL` 即成员 | 与自定义文件夹互斥，一个条目要么在某个文件夹、要么在未分类 | 移动文件 / 删除文件夹时自动退回 | 无持久影响，是文件夹的兜底归属 |
+| 文件夹 | 用户写入的归属关系 | `groups` + `items.folder_id` | 单归属，一个条目最多一个文件夹 | 类型子页新建 / 移动 / 改名 | 删文件夹只把成员退回「未分类」，条目仍在（`LibraryDatabase.deleteGroup`） |
+| 日记引用（按日历看） | 扫描日记正文得到的派生索引 | 不落库，来自日记里的 `library://item/<id>` | 可重叠 0..N 天，且与文件夹并存 | **不在资料库页改**：在日记里插入 / 删除引用 | 日记删掉引用即从日历视窗消失，文件保留 |
 
 两条常见误解：
 
-- **日记引用不是「只读集合」，而是写入入口不在资料库**：在日记里插入附件或「从资料库引用」就是往里加，删掉那一行就是从里删；它不落库，所以也没有「成员行」可以在资料库页改。历史 v2 曾把「日记附件」做成储存型的只读系统分组（导入时打标记、从不移除），结果日记里删了引用、文件仍留在组里，v3 才改成按日记正文实时派生（问题清单见 [library-buckets-plan.md](./library-buckets-plan.md)）。同理，「默认文件夹」也不能做成 `groups` 行——那会重演 v2 系统分组失效的老路。
-- **「不可删除」来自引用保护，不来自只读**：`LibraryService.deleteItem` 先扫日记引用，命中就抛 `LibraryItemReferencedException`；放在文件夹里的条目没有这层保护，可以正常删除。日记引用视图里的条目必然被引用，所以该视图的删除入口直接隐藏，其他视图里被引用的条目右键删除置灰。
+- **日记引用不是「只读集合」，而是写入入口不在资料库**：在日记里插入附件或「从资料库引用」就是往里加，删掉那一行就是从里删；它不落库，所以也没有「成员行」可以在资料库页改。历史 v2 曾把「日记附件」做成储存型的只读系统分组（导入时打标记、从不移除），结果日记里删了引用、文件仍留在组里，v3 才改成按日记正文实时派生（问题清单见 [library-buckets-plan.md](./library-buckets-plan.md)）。同理，「未分类」也不能做成 `groups` 行——那会重演 v2 系统分组失效的老路。
+- **「不可删除」来自引用保护，不来自只读**：`LibraryService.deleteItem` 先扫日记引用，命中就抛 `LibraryItemReferencedException`；放在文件夹里的条目没有这层保护，可以正常删除。日历视窗只读展示，不提供删除入口；其他视图里被引用的条目右键删除置灰。
 
 ## 文件分区
 
@@ -198,7 +199,7 @@ diary/YYYY-MM-DD/
 
 `screens/project_workspace.dart` 负责编辑器、Git 变更和历史编排。顶部栏在 `widgets/project_workspace_header.dart`，编辑器面板在 `widgets/project_editor_panel.dart`，文件树在 `widgets/project_file_tree.dart`，变更列表与提交历史分别在 `widgets/project_changes_list.dart` 和 `widgets/project_history_list.dart`，拖放提示层在 `widgets/project_drop_overlay.dart`，纯展示的对话框与行组件在 `widgets/project_workspace_dialogs.dart`，Git 状态徽标和颜色映射分别在 `widgets/git_file_badge.dart` 与 `core/git_colors.dart`。
 
-打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为全窗口拖拽与命令行/系统文件关联转发，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。顶部快捷入口只保留固定「文件浏览」入口，打开的路径输入/文件选择统一在「文件」分区完成（见上一节）。资料库只负责「导入」与打开自己持有的条目（文本进编辑器、PDF 走系统打开）。
+打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为全窗口拖拽与命令行/系统文件关联转发，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。顶部快捷入口只保留固定「文件浏览」入口，打开的路径输入/文件选择统一在「文件」分区完成（见上一节）。资料库只负责「导入」与打开自己持有的条目，打开方式与「文件」分区共用 `FileOpenRegistry`（文本进编辑器、图片进内置查看器、插件声明类型走插件、其余交系统默认程序）。
 
 **双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。默认落右屏的分区必须在 `NavSection` 声明 `supportsCompactPane`（右屏恒为 compact 窄栏；契约见 `doc/ui-conventions.md` §1.4）；任意右栏固定分区都可经页头「移到左屏」换到主屏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
 
@@ -517,7 +518,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 ## 分栏响应式布局
 
 - `DualPaneFrame` 负责左右分栏与可拖动比例；每个分栏外各包一层 `PaneViewport`（见 `home_shell.dart`），由局部约束计算 `PaneLayoutClass`（`compact < 480`、`medium < 760`、`expanded >= 760`，30px 迟滞）。
-- 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。已落地模块：智能对话（`chat_page.dart`，窄栏隐藏左侧会话列表改为弹层）、千里眼（`dashboard_page.dart`，窄栏头部图标化、面板单列、元信息可省略）、日记（`diary_page.dart`，窄栏隐藏右侧日历/引用面板，改由顶栏按钮打开底部弹层）、智能代理（`brain_page.dart`，窄栏收紧边距并单列槽位）、资料库（`library_page.dart`，窄栏隐藏文件夹树改为弹层、工具栏收进更多菜单、类型页签可横滚）。
+- 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。已落地模块：智能对话（`chat_page.dart`，窄栏隐藏左侧会话列表改为弹层）、千里眼（`dashboard_page.dart`，窄栏头部图标化、面板单列、元信息可省略）、日记（`diary_page.dart`，窄栏隐藏右侧日历/引用面板，改由顶栏按钮打开底部弹层）、智能代理（`brain_page.dart`，窄栏收紧边距并单列槽位）、资料库（`library_page.dart`，总览卡片窄栏单列、类型子页窄栏隐藏文件夹树改为弹层、页头动作收进更多菜单、日历视窗窄栏上下堆叠）。
 - 插件页宿主（`PluginPageHost` / `PluginScriptPageHost`）把有效视窗的 `env.viewportClass` / `env.pane` / `env.width` / `env.height` / `env.textScale` / `env.minWidth` / `env.minHeight` 注入 `PluginUiController.env`（`layoutClass` / `compact` 仅兼容保留），脚本 UI 在尺寸或分栏变化后重渲染；仪表盘卡片宿主注入 `env.sizeClass` / `env.pane` / 槽位尺寸与 `env.layoutClass`（取祖先分栏档位，兼容保留）。插件规范见 `doc/ui-conventions.md` §1.4、`doc/plugin-ui-spec.md` §4.8、`doc/plugin-page-shell-spec.md` 与 `doc/dashboard-card-size-contract.md`。
 
 ## 质量门禁

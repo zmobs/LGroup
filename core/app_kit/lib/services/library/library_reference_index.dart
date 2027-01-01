@@ -70,6 +70,38 @@ class LibraryReferenceIndex {
     }
     return DateTime.tryParse(key);
   }
+
+  /// 有引用的日期集合（`yyyy-MM-dd`），跳过没有日期归属的引用。
+  Set<String> get referencedDates {
+    final dates = <String>{};
+    for (final locations in _byItem.values) {
+      for (final location in locations) {
+        if (location.dateKey.isNotEmpty) {
+          dates.add(location.dateKey);
+        }
+      }
+    }
+    return dates;
+  }
+
+  /// 按日期聚合被引用的条目 id：`dateKey → 去重后的 itemId 列表`。
+  ///
+  /// 同一条目在同一日期被多处引用只出现一次；`dateKey` 为空串的引用跳过。
+  Map<String, List<String>> itemIdsByDate() {
+    final result = <String, List<String>>{};
+    for (final entry in _byItem.entries) {
+      for (final location in entry.value) {
+        if (location.dateKey.isEmpty) {
+          continue;
+        }
+        final ids = result.putIfAbsent(location.dateKey, () => <String>[]);
+        if (!ids.contains(entry.key)) {
+          ids.add(entry.key);
+        }
+      }
+    }
+    return result;
+  }
 }
 
 /// 带文件级 mtime 缓存的索引构建器；由 `LibraryService` 持有，页面每次激活时刷新。

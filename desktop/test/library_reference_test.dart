@@ -1,5 +1,6 @@
 import 'package:lgroup_app_kit/data/diary_attachment_markdown.dart';
 import 'package:lgroup_app_kit/data/diary_content_blocks.dart';
+import 'package:lgroup_app_kit/services/library/library_reference_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -52,5 +53,41 @@ void main() {
     final blocks = DiaryContentBlocks.split('正文\n\n[文件](attachments/abc.pdf)');
     expect(blocks.body, '正文\n\n[文件](attachments/abc.pdf)');
     expect(blocks.referenceLines, isEmpty);
+  });
+
+  test('按日期聚合引用条目：同日去重、跳过无日期引用', () {
+    final index = LibraryReferenceIndex(<String, List<DiaryReferenceLocation>>{
+      'a': const <DiaryReferenceLocation>[
+        DiaryReferenceLocation(
+          dateKey: '2026-12-09',
+          relativePath: '2026-12-09.md',
+          line: 1,
+        ),
+        DiaryReferenceLocation(
+          dateKey: '2026-12-09',
+          relativePath: '2026-12-09.md',
+          line: 3,
+        ),
+        DiaryReferenceLocation(dateKey: '', relativePath: 'misc.md', line: 2),
+      ],
+      'b': const <DiaryReferenceLocation>[
+        DiaryReferenceLocation(
+          dateKey: '2026-12-09',
+          relativePath: '2026-12-09.md',
+          line: 5,
+        ),
+        DiaryReferenceLocation(
+          dateKey: '2026-12-11',
+          relativePath: '2026-12-11.md',
+          line: 1,
+        ),
+      ],
+    });
+
+    expect(index.referencedDates, {'2026-12-09', '2026-12-11'});
+    final byDate = index.itemIdsByDate();
+    expect(byDate['2026-12-09'], ['a', 'b']);
+    expect(byDate['2026-12-11'], ['b']);
+    expect(byDate.containsKey(''), isFalse);
   });
 }

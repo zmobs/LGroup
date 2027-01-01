@@ -45,7 +45,7 @@ void main() {
     _group('d', '素材', sortOrder: 1),
   ];
 
-  test('默认文件夹承接未分组与悬空 folder_id', () {
+  test('未分类承接未分组与悬空 folder_id', () {
     final items = <LibraryItem>[
       _item('loose', LibraryBucket.document),
       _item('filed', LibraryBucket.document, folderId: 'a'),
@@ -73,7 +73,7 @@ void main() {
     expect(counts['d'], 0);
   });
 
-  test('文件夹树顶格摊平，孤儿按根级处理，路径不带默认文件夹前缀', () {
+  test('文件夹树顶格摊平，孤儿按根级处理，路径不带未分类前缀', () {
     final entries = LibraryNodeTree.orderedFolders(folders);
     final byId = {for (final entry in entries) entry.group.id: entry};
 
@@ -96,42 +96,43 @@ void main() {
     expect(LibraryNodeTree.subtreeIds(cyclic, 'x'), contains('x'));
   });
 
-  test('左栏节点：三个派生视图在顶部，实体文件夹在下方', () {
+  test('左栏节点：全部与未分类在顶部，实体文件夹在下方', () {
     final nodes = LibraryNodeTree.build(
       folders: folders,
       bucketAllCount: 9,
-      diaryCount: 4,
       defaultFolderCount: 2,
       folderCounts: const {'a': 5, 'b': 3},
-      typeLabel: '混合',
+      typeLabel: '文档',
     );
 
-    expect(nodes.first.kind, LibraryNodeKind.defaultFolder);
-    expect(nodes.first.name, '默认文件夹');
-    expect(nodes.first.count, 2);
-    expect(nodes[1].kind, LibraryNodeKind.diaryView);
-    expect(nodes[1].isReadOnly, isTrue);
-    expect(nodes[1].subtitle, contains('混合'));
-    // 「全部」排在视图组末尾，不抢默认焦点。
-    expect(nodes[2].kind, LibraryNodeKind.bucketAll);
-    expect(nodes[2].name, '全部');
-    expect(nodes[2].subtitle, contains('混合'));
-    // 前三个都是派生视图；第 4 个起才是实体文件夹。
-    expect(nodes.take(3).every((node) => node.isView), isTrue);
+    expect(nodes[0].kind, LibraryNodeKind.bucketAll);
+    expect(nodes[0].name, '全部文档');
+    expect(nodes[0].subtitle, '跨文件夹');
+    expect(nodes[0].count, 9);
+    expect(nodes[1].kind, LibraryNodeKind.defaultFolder);
+    expect(nodes[1].name, '未分类');
+    expect(nodes[1].count, 2);
+    // 前两个都是派生视图；第 3 个起才是实体文件夹。
+    expect(nodes.take(2).every((node) => node.isView), isTrue);
     expect(nodes.where((node) => node.isRealFolder), hasLength(4));
     expect(
       nodes.map((node) => node.id),
-      containsAll(<String>[
-        libraryAllViewId,
-        libraryDiaryViewId,
-        libraryDefaultFolderId,
-        'a',
-        'b',
-      ]),
+      containsAll(<String>[libraryAllViewId, libraryDefaultFolderId, 'a', 'b']),
     );
   });
 
-  test('混合（bucket 为 null）计数跨全部类型', () {
+  test('其他文件类型的「全部」节点叫「全部文件」', () {
+    final nodes = LibraryNodeTree.build(
+      folders: const <LibraryGroup>[],
+      bucketAllCount: 3,
+      defaultFolderCount: 1,
+      folderCounts: const <String, int>{},
+      typeLabel: '其他文件',
+    );
+    expect(nodes.first.name, '全部文件');
+  });
+
+  test('类型为 null 时计数跨全部类型', () {
     final items = <LibraryItem>[
       _item('p', LibraryBucket.photo, folderId: 'a'),
       _item('d1', LibraryBucket.document),
@@ -144,6 +145,6 @@ void main() {
       2,
     ); // d1 和 v 未归档
     final counts = LibraryNodeTree.folderCounts(folders, items, null);
-    expect(counts['a'], 2); // p + d2，跨相册与文档库
+    expect(counts['a'], 2); // p + d2，跨照片与文档
   });
 }

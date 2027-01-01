@@ -150,7 +150,7 @@ class _TypeRulesDialogState extends State<_TypeRulesDialog> {
     final confirmed = await showAppConfirm(
       context,
       title: '删除 .${rule.extension} 的规则？',
-      message: '删除后，这个后缀的文件会归入「其他附件」。文件本身不受影响。',
+      message: '删除后，这个后缀的文件会归入「其他文件」。文件本身不受影响。',
       actionLabel: '删除规则',
       destructive: true,
     );
@@ -167,7 +167,7 @@ class _TypeRulesDialogState extends State<_TypeRulesDialog> {
       if (!mounted) {
         return;
       }
-      context.showAppMessage(moved > 0 ? '已删除规则，$moved 个文件移到其他附件' : '已删除规则');
+      context.showAppMessage(moved > 0 ? '已删除规则，$moved 个文件移到其他文件' : '已删除规则');
     } on LibraryException catch (error) {
       if (mounted) {
         context.showAppError(error.message);

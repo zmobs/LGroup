@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../core/design_tokens.dart';
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
-import '../models/library_bucket.dart';
 import '../models/library_drag_payload.dart';
 import '../models/library_item.dart';
 import 'library_drag_feedback.dart';
@@ -33,7 +32,6 @@ class LibraryGrid extends StatelessWidget {
     required this.onToggleSelection,
     required this.onLongPressItem,
     required this.dragIdsOf,
-    this.showBucket = false,
     this.thumbnailOf,
   });
 
@@ -51,9 +49,6 @@ class LibraryGrid extends StatelessWidget {
 
   /// 拖拽该项时应携带的条目 id：命中多选则整批，否则只有自己。
   final Set<String> Function(LibraryItem item) dragIdsOf;
-
-  /// 混合视图下在缩略图角上标出所属桶。
-  final bool showBucket;
 
   /// 视频缩略图；为空表示不生成，视频只显示类型图标。
   final Future<Uint8List?> Function(LibraryItem item)? thumbnailOf;
@@ -125,12 +120,6 @@ class LibraryGrid extends StatelessWidget {
                       value: selected,
                       onChanged: (_) => onToggleSelection(item),
                     ),
-                  ),
-                if (showBucket && media)
-                  Positioned(
-                    right: 6,
-                    top: 6,
-                    child: _BucketChip(label: _bucketLabel(item.bucket)),
                   ),
                 if (media)
                   Positioned(
@@ -262,8 +251,6 @@ class LibraryGrid extends StatelessWidget {
                   ),
                 ),
               ),
-              if (showBucket)
-                _BucketChip(label: _bucketLabel(item.bucket), compact: true),
               if (!selectionMode)
                 _buildTileMenu(item, color: scheme.onSurfaceVariant),
             ],
@@ -328,13 +315,6 @@ String _extensionLabel(LibraryItem item) {
   final extension = item.extension;
   return extension.isEmpty ? '' : extension.toUpperCase();
 }
-
-String _bucketLabel(LibraryBucket bucket) => switch (bucket) {
-  LibraryBucket.photo => '相册',
-  LibraryBucket.video => '视频',
-  LibraryBucket.document => '文档',
-  LibraryBucket.attachment => '附件',
-};
 
 String _durationLabel(int durationMs) {
   final totalSeconds = (durationMs / 1000).round();
@@ -448,34 +428,6 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
           attachmentIconFor(widget.item.fileName),
           size: 34,
           color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
-        ),
-      ),
-    );
-  }
-}
-
-class _BucketChip extends StatelessWidget {
-  const _BucketChip({required this.label, this.compact = false});
-
-  final String label;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: compact
-            ? scheme.secondaryContainer.withValues(alpha: 0.6)
-            : Colors.black54,
-        borderRadius: BorderRadius.circular(AppRadii.xs),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: AppTextSizes.small,
-          color: compact ? scheme.onSecondaryContainer : Colors.white,
         ),
       ),
     );

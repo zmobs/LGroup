@@ -1647,6 +1647,7 @@ class _HomeShellState extends State<HomeShell> {
         isActive: active,
         onChanged: _markBackupDirty,
         onOpenTextFile: (path) => _workspace.openFile(path),
+        onOpenWithPlugin: _openPathWithPlugin,
       ),
       NavSectionId.plugins => ToolsPage(
         dataDirectory: _deps.dataDirectory,

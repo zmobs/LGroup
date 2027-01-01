@@ -126,7 +126,7 @@ void main() {
     await _settle(tester);
   }
 
-  testWidgets('截图按钮打开选区浮层，保存后按后缀进相册', (tester) async {
+  testWidgets('截图按钮打开选区浮层，保存后按后缀进照片', (tester) async {
     final image = await _paintImage(tester, 400, 200);
     await pumpPage(tester, _FakeScreenCapture(image));
 
@@ -139,7 +139,8 @@ void main() {
     await _settle(tester);
 
     expect(find.textContaining('已保存到资料库'), findsOneWidget);
-    expect(find.text('相册 1'), findsOneWidget);
+    expect(find.text('照片'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
 
     await tester.runAsync(() async {
       final service = LibraryService.sharedFor(dataDir);
@@ -162,7 +163,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await _settle(tester);
 
-    expect(find.text('资料库里还没有文件'), findsOneWidget);
+    expect(find.text('暂无文件'), findsNWidgets(4));
     await tester.runAsync(() async {
       expect(await LibraryService.sharedFor(dataDir).allItems(), isEmpty);
     });

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_text_styles.dart';
 import '../core/design_tokens.dart';
 import '../models/library_drag_payload.dart';
 import '../models/library_group.dart';
 import '../models/library_node.dart';
 
-/// 资料库左侧栏：一棵统一的节点树。
+/// 资料库类型子页的左侧栏：一棵统一的节点树。
 ///
-/// 顶部是三个派生视图（默认文件夹 / 日记引用 / 全部），分隔线下方才是用户文件夹。
+/// 顶部是两个派生视图（全部 / 未分类），分隔线下方才是用户文件夹。
 /// 视图节点只切换范围，不能重命名/删除；实体文件夹才带操作菜单。
 class LibraryFolderRail extends StatelessWidget {
   const LibraryFolderRail({
@@ -101,7 +102,6 @@ class LibraryFolderRail extends StatelessWidget {
       icon: _iconFor(node.kind),
       title: node.name,
       subtitle: node.subtitle.isEmpty ? null : node.subtitle,
-      badge: node.kind == LibraryNodeKind.diaryView ? '只读' : null,
       count: node.count,
       selected: node.id == selectedNodeId,
       depth: node.depth,
@@ -160,7 +160,6 @@ class LibraryFolderRail extends StatelessWidget {
   IconData _iconFor(LibraryNodeKind kind) {
     return switch (kind) {
       LibraryNodeKind.bucketAll => Icons.inbox_outlined,
-      LibraryNodeKind.diaryView => Icons.calendar_month_outlined,
       LibraryNodeKind.defaultFolder => Icons.folder_special_outlined,
       LibraryNodeKind.folder => Icons.folder_outlined,
     };
@@ -175,7 +174,6 @@ class _RailRow extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.subtitle,
-    this.badge,
     this.depth = 0,
     this.menu,
   });
@@ -183,7 +181,6 @@ class _RailRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? subtitle;
-  final String? badge;
   final int count;
   final bool selected;
   final int depth;
@@ -220,80 +217,32 @@ class _RailRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.body,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: foreground,
-                              ),
-                            ),
-                          ),
-                          if (badge != null) ...[
-                            const SizedBox(width: 4),
-                            _Badge(text: badge!),
-                          ],
-                        ],
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.body(scheme).copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: foreground,
+                        ),
                       ),
                       if (subtitle != null && subtitle!.isNotEmpty)
                         Text(
                           subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTextSizes.caption,
-                            color: scheme.onSurfaceVariant.withValues(
-                              alpha: 0.65,
-                            ),
-                          ),
+                          style: AppTextStyles.caption(scheme),
                         ),
                     ],
                   ),
                 ),
-                Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                  ),
-                ),
+                Text('$count', style: AppTextStyles.caption(scheme)),
                 ?menu,
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(AppRadii.xs),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: AppTextSizes.small,
-          fontWeight: FontWeight.w600,
-          color: scheme.onSurfaceVariant.withValues(alpha: 0.9),
         ),
       ),
     );
