@@ -101,11 +101,7 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
 
     // 造出主文件远大于 VACUUM 快照的数据库：删掉大部分记录留下空闲页。
-    final metadataPath = p.join(
-      directory.path,
-      'diary',
-      'diary_annotations.db',
-    );
+    final metadataPath = p.join(directory.path, 'workspace.db');
     final db = await openDatabase(metadataPath, singleInstance: false);
     await db.execute(
       'CREATE TABLE tags (id INTEGER PRIMARY KEY, payload TEXT)',
@@ -127,7 +123,7 @@ void main() {
 
     // 快照比主文件小，但状态必须记主文件的 size，否则每次刷新都误报待备份。
     expect(service.pendingCount, 0);
-    expect(service.backedUpEntry('diary/diary_annotations.db')?.size, liveSize);
+    expect(service.backedUpEntry('workspace.db')?.size, liveSize);
   });
 
   test('网址收藏作为加密文件备份，未变化时不重复上传', () async {

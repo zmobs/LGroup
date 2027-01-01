@@ -6,13 +6,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/app_logger.dart';
 import '../models/task_record.dart';
+import 'workspace_database.dart';
 
-/// 任务中心的 SQLite 后台存储（`tasks.db`）。
+/// 任务中心记录：落在宿主明文工作库 `workspace.db` 的 `task_records` 表。
 ///
 /// 记录只是索引：主题/应用/发起人等维度按列存，不把大段内容塞进库里。
-/// 这里刻意「每次操作开一次连接、用完即关」：任务写入低频（进度更新已在
-/// [TaskCenterService] 侧合并），换来的是没有长期句柄，测试删临时目录、
-/// 数据目录切换时都不会被文件锁卡住。
+/// 每次操作只借一次工作库租约、用完即还，避免长期句柄卡住数据目录切换。
 class TaskRecordDatabase {
   TaskRecordDatabase(this.directory);
 
@@ -60,89 +59,22 @@ class TaskRecordDatabase {
   Future<T> _enqueue<T>(Future<T> Function(Database db) action) {
     final completer = Completer<T>();
     _queue = _queue.then((_) async {
-      Database? db;
+      WorkspaceLease? lease;
       try {
         await directory.create(recursive: true);
         _ensureFactory();
-        db = await databaseFactory.openDatabase(
-          p.join(directory.path, fileName),
-          options: OpenDatabaseOptions(
+        lease = await WorkspaceDatabase.instance.acquire(
+          WorkspaceDomainRequest(
+            directory: directory,
+            domain: 'tasks',
             version: schemaVersion,
-            onCreate: (database, version) async {
-              await database.execute('''
-                CREATE TABLE task_records (
-                  id TEXT PRIMARY KEY,
-                  source TEXT NOT NULL,
-                  status TEXT NOT NULL,
-                  label TEXT NOT NULL,
-                  detail TEXT NOT NULL DEFAULT '',
-                  started_at INTEGER NOT NULL,
-                  finished_at INTEGER,
-                  run_id TEXT,
-                  artifact_path TEXT,
-                  log_path TEXT,
-                  fingerprint TEXT,
-                  commit_hash TEXT,
-                  dirty INTEGER,
-                  progress_completed INTEGER,
-                  progress_total INTEGER,
-                  initiator_id TEXT,
-                  initiator_name TEXT,
-                  target_terminal_id TEXT,
-                  target_name TEXT,
-                  app_id TEXT,
-                  remote_task_id TEXT,
-                  result_preview TEXT,
-                  topic_id TEXT,
-                  topic_name TEXT
-                )
-              ''');
-              await database.execute(
-                'CREATE INDEX idx_task_status '
-                'ON task_records(status, started_at)',
-              );
-              await database.execute(
-                'CREATE INDEX idx_task_remote ON task_records(remote_task_id)',
-              );
-              await database.execute(
-                'CREATE INDEX idx_task_topic ON task_records(topic_id, started_at)',
-              );
-            },
-            onUpgrade: (database, oldVersion, newVersion) async {
-              // 老库补列必须幂等：历史上出现过 user_version 已回退、但列还在
-              // 的库，直接 ALTER 会抛「duplicate column name」，导致任务记录
-              // 一直写不进去。索引同理，统一用 IF NOT EXISTS。
-              Future<void> addColumn(String name, String type) async {
-                final columns = await database.rawQuery(
-                  'PRAGMA table_info(task_records)',
-                );
-                final exists = columns.any((row) => row['name'] == name);
-                if (!exists) {
-                  await database.execute(
-                    'ALTER TABLE task_records ADD COLUMN $name $type',
-                  );
-                }
-              }
-
-              // v1 → v2：协作主题字段。老库补列，不动已有记录。
-              if (oldVersion < 2) {
-                await addColumn('topic_id', 'TEXT');
-                await addColumn('topic_name', 'TEXT');
-                await database.execute(
-                  'CREATE INDEX IF NOT EXISTS idx_task_topic '
-                  'ON task_records(topic_id, started_at)',
-                );
-              }
-              // v2 → v3：工程构建的源码依据（指纹 / commit / 是否脏）。
-              if (oldVersion < 3) {
-                await addColumn('fingerprint', 'TEXT');
-                await addColumn('commit_hash', 'TEXT');
-                await addColumn('dirty', 'INTEGER');
-              }
-            },
+            onCreate: _createSchema,
+            onUpgrade: _upgradeSchema,
+            legacyFile: File(p.join(directory.path, fileName)),
+            openLegacy: _openLegacy,
           ),
         );
-        final result = await action(db);
+        final result = await action(lease.database);
         completer.complete(result);
       } catch (error, stackTrace) {
         AppLogger.instance.error(
@@ -153,10 +85,104 @@ class TaskRecordDatabase {
         );
         completer.completeError(error, stackTrace);
       } finally {
-        await db?.close();
+        await lease?.close();
       }
     });
     return completer.future;
+  }
+
+  static Future<void> _createSchema(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS task_records (
+        id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        status TEXT NOT NULL,
+        label TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        run_id TEXT,
+        artifact_path TEXT,
+        log_path TEXT,
+        fingerprint TEXT,
+        commit_hash TEXT,
+        dirty INTEGER,
+        progress_completed INTEGER,
+        progress_total INTEGER,
+        initiator_id TEXT,
+        initiator_name TEXT,
+        target_terminal_id TEXT,
+        target_name TEXT,
+        app_id TEXT,
+        remote_task_id TEXT,
+        result_preview TEXT,
+        topic_id TEXT,
+        topic_name TEXT
+      )
+    ''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_task_status '
+      'ON task_records(status, started_at)',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_task_remote ON task_records(remote_task_id)',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_task_topic ON task_records(topic_id, started_at)',
+    );
+  }
+
+  static Future<void> _upgradeSchema(
+    DatabaseExecutor database,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    // 老库补列必须幂等：历史上出现过 user_version 已回退、但列还在
+    // 的库，直接 ALTER 会抛「duplicate column name」，导致任务记录
+    // 一直写不进去。索引同理，统一用 IF NOT EXISTS。
+    Future<void> addColumn(String name, String type) async {
+      final columns = await database.rawQuery(
+        'PRAGMA table_info(task_records)',
+      );
+      final exists = columns.any((row) => row['name'] == name);
+      if (!exists) {
+        await database.execute(
+          'ALTER TABLE task_records ADD COLUMN $name $type',
+        );
+      }
+    }
+
+    // v1 → v2：协作主题字段。老库补列，不动已有记录。
+    if (oldVersion < 2) {
+      await addColumn('topic_id', 'TEXT');
+      await addColumn('topic_name', 'TEXT');
+      await database.execute(
+        'CREATE INDEX IF NOT EXISTS idx_task_topic '
+        'ON task_records(topic_id, started_at)',
+      );
+    }
+    // v2 → v3：工程构建的源码依据（指纹 / commit / 是否脏）。
+    if (oldVersion < 3) {
+      await addColumn('fingerprint', 'TEXT');
+      await addColumn('commit_hash', 'TEXT');
+      await addColumn('dirty', 'INTEGER');
+    }
+  }
+
+  static Future<Database?> _openLegacy(File legacyFile) async {
+    if (!await legacyFile.exists()) {
+      return null;
+    }
+    return databaseFactory.openDatabase(
+      legacyFile.path,
+      options: OpenDatabaseOptions(
+        version: schemaVersion,
+        onCreate: (database, version) async {
+          await _createSchema(database);
+        },
+        onUpgrade: _upgradeSchema,
+      ),
+    );
   }
 
   static void _ensureFactory() {

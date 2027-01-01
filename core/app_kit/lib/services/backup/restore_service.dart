@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../data/app_database.dart';
 import '../../data/app_paths.dart';
 import '../../data/backup_store.dart';
+import '../../data/workspace_database.dart';
 import '../../models/vault_basis.dart';
 import 'backup_cipher.dart';
 import '../../models/backup_models.dart';
@@ -34,6 +35,7 @@ class RestoreSession {
     this.vaultFiles = const [],
     this.installerFiles = const [],
     this.webBookmarksFile,
+    this.workspaceFile,
   });
 
   final BackupConfig config;
@@ -56,6 +58,9 @@ class RestoreSession {
 
   /// 老备份没有网址收藏文件，缺失时按没有书签处理即可。
   final RemoteBackupFile? webBookmarksFile;
+
+  /// 宿主明文工作库；老备份可能没有，缺失时保持空库。
+  final RemoteBackupFile? workspaceFile;
   final BackupProvider provider;
   final BackupCipher cipher;
 
@@ -419,6 +424,28 @@ class RestoreSession {
       );
     }
 
+    // 宿主明文工作库：备份根目录里的 workspace.db.dbb，解密后写回数据目录。
+    final remoteWorkspace = workspaceFile;
+    if (remoteWorkspace != null) {
+      final encrypted = await provider.downloadBackup(remoteWorkspace);
+      final clear = BackupCipher.isEncryptedFile(encrypted)
+          ? await cipher.decryptFile(encrypted)
+          : encrypted;
+      final target = safeLocalBackupFile(temp, WorkspaceDatabase.fileName);
+      if (target == null) {
+        throw const BackupException('备份中包含非法工作库文件路径');
+      }
+      await target.writeAsBytes(clear, flush: true);
+      destinationState.files[WorkspaceDatabase.fileName] = BackupFileEntry(
+        key: WorkspaceDatabase.fileName,
+        hash: crypto.sha256.convert(clear).toString(),
+        remotePath: remoteWorkspace.path,
+        size: clear.length,
+        modifiedMs: (await target.stat()).modified.millisecondsSinceEpoch,
+        uploadedAt: now,
+      );
+    }
+
     destinationState.files[BackupService.databaseKey] = BackupFileEntry(
       key: BackupService.databaseKey,
       hash: crypto.sha256.convert(databaseBytes).toString(),
@@ -755,11 +782,15 @@ class BackupRestoreService {
     );
     final rootFiles = await provider.listFiles(provider.remoteRoot);
     RemoteBackupFile? bookmarksFile;
+    RemoteBackupFile? workspaceFile;
     for (final file in rootFiles) {
-      if (!file.isDirectory &&
-          file.name == '${AppPaths.webBookmarksFileName}.dbb') {
+      if (file.isDirectory) {
+        continue;
+      }
+      if (file.name == '${AppPaths.webBookmarksFileName}.dbb') {
         bookmarksFile = file;
-        break;
+      } else if (file.name == '${WorkspaceDatabase.fileName}.dbb') {
+        workspaceFile = file;
       }
     }
     final updated = config.updateDestination(
@@ -778,6 +809,7 @@ class BackupRestoreService {
       vaultFiles: vaultFiles,
       installerFiles: installerFiles,
       webBookmarksFile: bookmarksFile,
+      workspaceFile: workspaceFile,
       provider: provider,
       cipher: BackupCipher(masterPassword),
     );

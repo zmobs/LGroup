@@ -55,7 +55,7 @@ Future<void> _createV2Schema(Database db) async {
     )
   ''');
   await db.execute('''
-    CREATE TABLE app_meta (
+    CREATE TABLE library_meta (
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )
@@ -292,7 +292,7 @@ void main() {
     final names = <String>{for (final row in tables) row['name']! as String};
     expect(names, isNot(contains('group_items')));
     expect(names, contains('type_rules'));
-    final meta = await raw.query('app_meta');
+    final meta = await raw.query('library_meta');
     expect(meta.any((row) => row['key'] == 'v3_migrated_at'), isTrue);
     await raw.close();
 

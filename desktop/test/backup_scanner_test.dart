@@ -26,16 +26,16 @@ void main() {
     await attachments.create(recursive: true);
     await File(p.join(diary.path, '2026-01-01.md')).writeAsString('# 今天');
     await File(p.join(attachments.path, 'a.png')).writeAsBytes([1, 2, 3]);
-    await File(p.join(diary.path, 'diary_annotations.db'))
+    await File(p.join(dataDirectory.path, 'workspace.db'))
         .writeAsBytes([4, 5, 6, 7]);
     await File(p.join(dataDirectory.path, 'do_builder.db')).writeAsBytes([8]);
 
     final scan = await scanBackupItems(dataDirectory: dataDirectory);
-    final metadata = scan.byKey['diary/diary_annotations.db'];
+    final metadata = scan.byKey['workspace.db'];
 
     expect(metadata, isNotNull);
     expect(metadata!.kind, BackupItemKind.metadata);
-    expect(metadata.remoteRelative, 'diary/diary_annotations.db.dbb');
+    expect(metadata.remoteRelative, 'workspace.db.dbb');
     expect(metadata.dateKey, 'metadata');
     expect(scan.items, hasLength(4));
     expect(scan.summary.diaryCount, 1);
@@ -56,7 +56,7 @@ void main() {
     expect(scan.items, isEmpty);
   });
 
-  test('相册媒体与 album.db 纳入扫描，共用固定加密键', () async {
+  test('旧相册媒体纳入扫描，album.db 已并入 workspace.db 不再单扫', () async {
     final originals = Directory(
       p.join(dataDirectory.path, 'album', 'originals', '2026', '12'),
     );
@@ -73,18 +73,12 @@ void main() {
     expect(media.remoteRelative, 'album/originals/2026/12/abc.jpg.dbb');
     expect(media.dateKey, 'album');
 
-    final database = scan.byKey['album/album.db'];
-    expect(database, isNotNull);
-    expect(database!.kind, BackupItemKind.albumDatabase);
-    expect(database.remoteRelative, 'album/album.db.dbb');
-    expect(database.dateKey, 'album');
-    expect(database.needsSqliteSnapshot, isTrue);
-
+    expect(scan.byKey['album/album.db'], isNull);
     expect(scan.summary.albumCount, 1);
-    expect(scan.summary.albumBytes, 5);
+    expect(scan.summary.albumBytes, 3);
   });
 
-  test('资料库对象与 library.db 纳入扫描，旧相册目录被跳过', () async {
+  test('资料库对象纳入扫描，旧相册目录被跳过', () async {
     final objects = Directory(
       p.join(dataDirectory.path, 'library', 'objects', 'ab', 'cd'),
     );
@@ -106,13 +100,10 @@ void main() {
     expect(media.remoteRelative, 'library/objects/ab/cd/abc.jpg.dbb');
     expect(media.dateKey, 'library');
 
-    final database = scan.byKey['library/library.db'];
-    expect(database, isNotNull);
-    expect(database!.kind, BackupItemKind.libraryDatabase);
-    expect(database.needsSqliteSnapshot, isTrue);
+    expect(scan.byKey['library/library.db'], isNull);
     expect(scan.byKey['album/originals/2026/12/old.jpg'], isNull);
     expect(scan.summary.libraryCount, 1);
-    expect(scan.summary.libraryBytes, 5);
+    expect(scan.summary.libraryBytes, 3);
   });
 
   test('网址收藏文件作为独立备份项，用固定键加密', () async {

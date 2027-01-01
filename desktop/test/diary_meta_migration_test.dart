@@ -168,7 +168,15 @@ void main() {
     final metaDb = DiaryMetaDatabase(directory);
     final db = await metaDb.database;
 
-    expect(await db.getVersion(), DiaryMetaDatabase.schemaVersion);
+    final versions = await db.query(
+      'workspace_meta',
+      where: 'key = ?',
+      whereArgs: <Object?>['diary_schema_version'],
+    );
+    expect(
+      int.parse(versions.single['value']! as String),
+      DiaryMetaDatabase.schemaVersion,
+    );
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type='table'",
     );
@@ -238,7 +246,15 @@ void main() {
     });
     final db = await metaDb.database;
 
-    expect(await db.getVersion(), DiaryMetaDatabase.schemaVersion);
+    final versions = await db.query(
+      'workspace_meta',
+      where: 'key = ?',
+      whereArgs: <Object?>['diary_schema_version'],
+    );
+    expect(
+      int.parse(versions.single['value']! as String),
+      DiaryMetaDatabase.schemaVersion,
+    );
     // v14 直接删掉 Segment 派生索引；重建的是 page_index / page_tags。
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type='table'",

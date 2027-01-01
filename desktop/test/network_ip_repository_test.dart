@@ -49,8 +49,7 @@ void main() {
     expect(records.first.source, 'unit-test');
     expect(records.first.recordedAt, DateTime(2026, 1, 1, 11));
     expect(
-      await File(p.join(tempDirectory.path, NetworkIpRepository.fileName))
-          .exists(),
+      await File(p.join(tempDirectory.path, 'workspace.db')).exists(),
       isTrue,
     );
   });

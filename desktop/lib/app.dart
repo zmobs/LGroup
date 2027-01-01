@@ -27,6 +27,7 @@ import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup_app_kit/data/workspace_database.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
@@ -1014,6 +1015,7 @@ class _LGroupAppState extends State<LGroupApp> {
     }
     await _disposeVaultSession();
     await LibraryService.sharedFor(_paths.dataDirectory).close();
+    await WorkspaceDatabase.instance.closeAll();
     await AudioPlaybackService.instance.reset();
     await widget.reminders?.suspend();
   }
@@ -1031,9 +1033,10 @@ class _LGroupAppState extends State<LGroupApp> {
     }
     await _disposeVaultSession();
     await widget.reminders?.suspend();
-    // 资料库在未解锁状态下也会打开，恢复前必须释放 library.db 的文件句柄，
-    // 否则 Windows 上无法整体替换数据目录。
+    // 宿主明文工作库在未解锁状态下也会打开，恢复前必须释放 workspace.db 的
+    // 文件句柄，否则 Windows 上无法整体替换数据目录。
     await LibraryService.sharedFor(_paths.dataDirectory).close();
+    await WorkspaceDatabase.instance.closeAll();
   }
 
   /// 备份恢复完成后重建仓库，并用备份密码直接解锁。

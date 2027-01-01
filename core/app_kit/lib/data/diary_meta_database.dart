@@ -5,10 +5,10 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/app_logger.dart';
 import 'diary_topic_variables.dart';
+import 'workspace_database.dart';
 
-/// 日记元数据（标签、话题、提醒、Segment 索引）共用的 SQLite 连接。
-///
-/// 文件名沿用 diary_annotations.db，避免已有数据丢失（文本范围标注已移除）。
+/// 日记元数据（标签、话题、提醒、页面索引等）的表落在宿主明文工作库
+/// `workspace.db` 中；旧分库 `diary/diary_annotations.db` 首次打开时一次性导入。
 class DiaryMetaDatabase {
   DiaryMetaDatabase(this._directory);
 
@@ -18,13 +18,7 @@ class DiaryMetaDatabase {
 
   final Directory _directory;
   Database? _db;
-
-  /// 同一路径的连接按引用计数共享。
-  ///
-  /// sqflite 默认单实例：同路径返回同一个 [Database]，谁先 `close()` 就会把
-  /// 别人的连接一起关掉，之后其它实例的查询只会表现为“读到空/连接已关闭”。
-  static final Map<String, Database> _sharedConnections = <String, Database>{};
-  static final Map<String, int> _sharedRefCounts = <String, int>{};
+  WorkspaceLease? _lease;
 
   /// 元数据库所在目录。迁移快照等目录级操作需要它。
   Directory get directory => _directory;
@@ -34,90 +28,100 @@ class DiaryMetaDatabase {
       return _db!;
     }
     await _directory.create(recursive: true);
-    final dbPath = p.join(_directory.path, 'diary_annotations.db');
-    final shared = _sharedConnections[dbPath];
-    if (shared != null) {
-      _sharedRefCounts[dbPath] = (_sharedRefCounts[dbPath] ?? 0) + 1;
-      _db = shared;
-      return shared;
-    }
-    final opened = await openDatabase(
-      dbPath,
-      version: schemaVersion,
-      onCreate: (db, version) async {
-        await _createTagCatalog(db);
-        await _createReminders(db);
-        await _createAppMeta(db);
-        await _createPageModelTables(db);
-        await _createDiaryVariablesTables(db);
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await _createTopics(db);
-        }
-        if (oldVersion < 3) {
-          await _createTaggings(db);
-        }
-        if (oldVersion < 4) {
-          await _createReminders(db);
-          await _createAppMeta(db);
-        }
-        if (oldVersion < 5) {
-          await _migrateReminderNaming(db);
-        }
-        if (oldVersion < 6) {
-          await _createSegmentIndex(db);
-        }
-        if (oldVersion < 7) {
-          await _dropTextAnnotations(db);
-        }
-        if (oldVersion < 9) {
-          await _dropSegmentContinuesColumn(db);
-        }
-        if (oldVersion < 10) {
-          await _addSegmentGlobalColumn(db);
-        }
-        if (oldVersion < 11) {
-          await _createSegmentDeltas(db);
-        }
-        if (oldVersion < 12) {
-          await _createTopicEntity(db);
-        }
-        if (oldVersion < 13) {
-          await _createVariableLedger(db);
-        }
-        if (oldVersion < 14) {
-          await _createTopicRecords(db);
-        }
-        if (oldVersion < 15) {
-          await _addReminderPageIdColumn(db);
-        }
-        if (oldVersion < 16) {
-          await _migrateToDiaryVariables(db);
-        }
-      },
+    final lease = await WorkspaceDatabase.instance.acquire(
+      WorkspaceDomainRequest(
+        directory: _directory,
+        domain: 'diary',
+        version: schemaVersion,
+        onCreate: _createLatestSchema,
+        onUpgrade: _upgradeSchema,
+        legacyFile: File(p.join(_directory.path, 'diary_annotations.db')),
+        openLegacy: _openLegacy,
+      ),
     );
-    _sharedConnections[dbPath] = opened;
-    _sharedRefCounts[dbPath] = (_sharedRefCounts[dbPath] ?? 0) + 1;
-    _db = opened;
-    return opened;
+    _lease = lease;
+    _db = lease.database;
+    return lease.database;
   }
 
   Future<void> close() async {
-    final db = _db;
-    if (db == null) {
-      return;
-    }
+    final lease = _lease;
+    _lease = null;
     _db = null;
-    final path = db.path;
-    final remaining = (_sharedRefCounts[path] ?? 1) - 1;
-    if (remaining <= 0) {
-      _sharedRefCounts.remove(path);
-      _sharedConnections.remove(path);
-      await db.close();
-      return;
+    await lease?.close();
+  }
+
+  static Future<void> _createLatestSchema(DatabaseExecutor db) async {
+    await _createTagCatalog(db);
+    await _createReminders(db);
+    await _createAppMeta(db);
+    await _createPageModelTables(db);
+    await _createDiaryVariablesTables(db);
+  }
+
+  static Future<void> _upgradeSchema(
+    DatabaseExecutor db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      await _createTopics(db);
     }
-    _sharedRefCounts[path] = remaining;
+    if (oldVersion < 3) {
+      await _createTaggings(db);
+    }
+    if (oldVersion < 4) {
+      await _createReminders(db);
+      await _createAppMeta(db);
+    }
+    if (oldVersion < 5) {
+      await _migrateReminderNaming(db);
+    }
+    if (oldVersion < 6) {
+      await _createSegmentIndex(db);
+    }
+    if (oldVersion < 7) {
+      await _dropTextAnnotations(db);
+    }
+    if (oldVersion < 9) {
+      await _dropSegmentContinuesColumn(db);
+    }
+    if (oldVersion < 10) {
+      await _addSegmentGlobalColumn(db);
+    }
+    if (oldVersion < 11) {
+      await _createSegmentDeltas(db);
+    }
+    if (oldVersion < 12) {
+      await _createTopicEntity(db);
+    }
+    if (oldVersion < 13) {
+      await _createVariableLedger(db);
+    }
+    if (oldVersion < 14) {
+      await _createTopicRecords(db);
+    }
+    if (oldVersion < 15) {
+      await _addReminderPageIdColumn(db);
+    }
+    if (oldVersion < 16) {
+      await _migrateToDiaryVariables(db);
+    }
+  }
+
+  /// 旧分库 `diary_annotations.db` 用原来的版本化迁移升到最新后再导入工作库。
+  static Future<Database?> _openLegacy(File legacyFile) async {
+    if (!await legacyFile.exists()) {
+      return null;
+    }
+    return openDatabase(
+      legacyFile.path,
+      version: schemaVersion,
+      onCreate: (db, version) async {
+        await _createLatestSchema(db);
+      },
+      onUpgrade: _upgradeSchema,
+    );
   }
 
   /// 读取一次性迁移标记等键值（`app_meta` 表）。
@@ -144,7 +148,7 @@ class DiaryMetaDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  static Future<void> _createTagCatalog(Database db) async {
+  static Future<void> _createTagCatalog(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE tag_catalog (
         id TEXT PRIMARY KEY,
@@ -157,7 +161,7 @@ class DiaryMetaDatabase {
   }
 
   /// 话题目录（话题名去重、大小写不敏感）。
-  static Future<void> _createTopics(Database db) async {
+  static Future<void> _createTopics(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE topics (
         id TEXT PRIMARY KEY,
@@ -169,7 +173,7 @@ class DiaryMetaDatabase {
   }
 
   /// 多态标签关联：一个标签可打在片段、话题或提醒上。
-  static Future<void> _createTaggings(Database db) async {
+  static Future<void> _createTaggings(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE taggings (
         tag_id TEXT NOT NULL,
@@ -187,7 +191,7 @@ class DiaryMetaDatabase {
   }
 
   /// 提醒的唯一数据源。提醒是独立功能，不属于 Segment，也不占用"待办"这个名字。
-  static Future<void> _createReminders(Database db) async {
+  static Future<void> _createReminders(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE reminders (
         id TEXT PRIMARY KEY,
@@ -208,7 +212,7 @@ class DiaryMetaDatabase {
   }
 
   /// Segment 派生索引。Markdown 是唯一真相，这张表随时可清空重建。
-  static Future<void> _createSegmentIndex(Database db) async {
+  static Future<void> _createSegmentIndex(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS segment_index (
         date_key TEXT NOT NULL,
@@ -248,7 +252,7 @@ class DiaryMetaDatabase {
   ///
   /// 与 segment_index 一样是纯缓存：Markdown 文件里的 `deltas` 才是真相，
   /// 这张表清空后可随索引一起重建。按 (date_key, file_name) 与索引同生命周期。
-  static Future<void> _createSegmentDeltas(Database db) async {
+  static Future<void> _createSegmentDeltas(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS segment_deltas (
         date_key TEXT NOT NULL,
@@ -276,7 +280,7 @@ class DiaryMetaDatabase {
   ///
   /// 主题与提醒一样是"元数据只在 DB"的类别，不属于可丢弃的派生索引：
   /// `DiarySegmentIndexRepository.clear()` 不得清空这两张表。
-  static Future<void> _createTopicEntity(Database db) async {
+  static Future<void> _createTopicEntity(DatabaseExecutor db) async {
     if (!await _tableExists(db, 'topics')) {
       await _createTopics(db);
     }
@@ -331,7 +335,7 @@ class DiaryMetaDatabase {
   ///
   /// 流水不是真相：碎片 Markdown 头部的 `deltas` 才是；当前值仍由 deltas 求和。
   /// 它和 [topics] 一样属于元数据，清派生索引时不能清这张表。
-  static Future<void> _createVariableLedger(Database db) async {
+  static Future<void> _createVariableLedger(DatabaseExecutor db) async {
     final columns = await db.rawQuery('PRAGMA table_info(topic_variables)');
     if (!columns.any((row) => row['name'] == 'variable_id')) {
       await db.execute(
@@ -385,7 +389,7 @@ class DiaryMetaDatabase {
   }
 
   /// 页索引与页标签两张派生表（可随时清空重建）。
-  static Future<void> _createPageModelTables(Database db) async {
+  static Future<void> _createPageModelTables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS page_index (
         date_key TEXT NOT NULL,
@@ -414,7 +418,7 @@ class DiaryMetaDatabase {
   }
 
   /// v16：主题简化为「日记变量」——全局变量 + 增量记录，旧主题数据直接舍弃。
-  static Future<void> _migrateToDiaryVariables(Database db) async {
+  static Future<void> _migrateToDiaryVariables(DatabaseExecutor db) async {
     await db.execute('DROP TABLE IF EXISTS topics');
     await db.execute('DROP TABLE IF EXISTS topic_variables');
     await db.execute('DROP TABLE IF EXISTS topic_records');
@@ -429,7 +433,7 @@ class DiaryMetaDatabase {
     AppLogger.instance.info('Diary', 'v16 迁移：主题改为日记变量');
   }
 
-  static Future<void> _createDiaryVariablesTables(Database db) async {
+  static Future<void> _createDiaryVariablesTables(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS diary_variables (
         id TEXT PRIMARY KEY,
@@ -466,7 +470,7 @@ class DiaryMetaDatabase {
   /// - 新增 `topic_records` / `topic_record_values`（主题记录的唯一真相）；
   /// - 删除 `taggings`、`segment_index`、`segment_tags`、`segment_deltas`、
   ///   `topic_variable_changes`：它们都建立在"标签多目标 / 进展寄生在碎片上"上。
-  static Future<void> _createTopicRecords(Database db) async {
+  static Future<void> _createTopicRecords(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS page_index (
         date_key TEXT NOT NULL,
@@ -523,7 +527,7 @@ class DiaryMetaDatabase {
   }
 
   /// v10：给 Segment 索引加全局标记列；索引可从文件重建，旧行一律视为本地。
-  static Future<void> _addSegmentGlobalColumn(Database db) async {
+  static Future<void> _addSegmentGlobalColumn(DatabaseExecutor db) async {
     if (!await _tableExists(db, 'segment_index')) {
       return;
     }
@@ -546,7 +550,7 @@ class DiaryMetaDatabase {
   ///
   /// 延续链已下线，Segment 永不跨日期；跨日期视图只靠话题名聚合。SQLite 老版本
   /// 不支持 DROP COLUMN，这里重建表，只保留与文件真相一致的字段。
-  static Future<void> _dropSegmentContinuesColumn(Database db) async {
+  static Future<void> _dropSegmentContinuesColumn(DatabaseExecutor db) async {
     if (!await _tableExists(db, 'segment_index')) {
       return;
     }
@@ -586,7 +590,7 @@ class DiaryMetaDatabase {
   }
 
   /// 记录一次性迁移标记等键值，避免重复导入。
-  static Future<void> _createAppMeta(Database db) async {
+  static Future<void> _createAppMeta(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE app_meta (
         key TEXT PRIMARY KEY,
@@ -600,7 +604,7 @@ class DiaryMetaDatabase {
   /// 标签只能打在 Segment / 话题 / 提醒上。旧库里的 `annotations`、
   /// `annotation_tags` 与 `text_range` 关联都属于已下线的功能，一并清掉；
   /// 标签目录本身保留，Segment / 话题 / 提醒的关联不受影响。
-  static Future<void> _dropTextAnnotations(Database db) async {
+  static Future<void> _dropTextAnnotations(DatabaseExecutor db) async {
     var removedTaggings = 0;
     if (await _tableExists(db, 'taggings')) {
       removedTaggings = await db.delete(
@@ -623,7 +627,7 @@ class DiaryMetaDatabase {
   /// - `reminders.status` 的 `todo` 改为 `pending`，语义不变。
   ///
   /// 旧库可能只建了一部分表，缺表时跳过而不是让升级失败。
-  static Future<void> _migrateReminderNaming(Database db) async {
+  static Future<void> _migrateReminderNaming(DatabaseExecutor db) async {
     if (await _tableExists(db, 'taggings')) {
       await db.rawUpdate(
         "UPDATE OR IGNORE taggings SET target_type = 'reminder' "
@@ -638,7 +642,7 @@ class DiaryMetaDatabase {
   }
 
   /// v15：提醒绑定日记页（`page_id`，空串表示不绑定）。
-  static Future<void> _addReminderPageIdColumn(Database db) async {
+  static Future<void> _addReminderPageIdColumn(DatabaseExecutor db) async {
     if (!await _tableExists(db, 'reminders')) {
       return;
     }
@@ -652,7 +656,7 @@ class DiaryMetaDatabase {
     );
   }
 
-  static Future<bool> _tableExists(Database db, String name) async {
+  static Future<bool> _tableExists(DatabaseExecutor db, String name) async {
     final rows = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
       [name],

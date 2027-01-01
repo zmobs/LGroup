@@ -11,6 +11,7 @@ import 'diary_pages.dart';
 import 'diary_repository.dart';
 import 'diary_segment_markdown.dart';
 import 'diary_tag_repository.dart';
+import 'workspace_database.dart';
 
 /// 旧页 + 旧内联碎片 → 一页一碎的转换结果。
 class LegacyPageBundle {
@@ -304,11 +305,11 @@ extension on DiaryPagesMigration {
         repository.dataDirectory,
         Directory(p.join(root.path, 'diary')),
       );
-      final dbFile = File(
-        p.join(metaDatabase.directory.path, 'diary_annotations.db'),
-      );
+      final dbFile = WorkspaceDatabase.fileFor(metaDatabase.directory);
       if (await dbFile.exists()) {
-        await dbFile.copy(p.join(root.path, 'diary_annotations.db'));
+        await dbFile.copy(
+          p.join(root.path, WorkspaceDatabase.fileName),
+        );
       }
       AppLogger.instance.info('Diary', '页模型迁移快照：${root.path}');
     } catch (error, stackTrace) {

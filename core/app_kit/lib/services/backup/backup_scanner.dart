@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../data/app_paths.dart';
+import '../../data/workspace_database.dart';
 import '../../models/backup_models.dart';
 
 /// 网址收藏没有自然日期，用固定键派生加密密钥。
@@ -84,12 +85,10 @@ Future<BackupScanResult> scanBackupItems({
     }
   }
 
-  // 日记元数据（标签、话题、提醒）与正文同样重要。它以数据库
-  // 文件形式放在 diary/ 下，扩展名不是 .md，因此不会被上面的日记扫描命中，
-  // 这里单独列出并按普通备份文件加密上传；统计仍只展示日记与附件，避免
-  // 把内部数据库算成用户附件。
+  // 宿主明文工作库 workspace.db：日记索引、资料库、相册、任务与网络 IP 历史
+  // 都在这里。以 SQLite 一致性快照加密上传；统计只计入元数据，不算用户附件。
   final metadataFile = File(
-    p.join(dataDirectory.path, 'diary', 'diary_annotations.db'),
+    p.join(dataDirectory.path, WorkspaceDatabase.fileName),
   );
   if (await metadataFile.exists()) {
     final stat = await metadataFile.stat();
@@ -97,9 +96,9 @@ Future<BackupScanResult> scanBackupItems({
     metadataBytes = stat.size;
     items.add(
       BackupItem(
-        key: 'diary/diary_annotations.db',
+        key: WorkspaceDatabase.fileName,
         localPath: metadataFile.path,
-        remoteRelative: 'diary/diary_annotations.db.dbb',
+        remoteRelative: '${WorkspaceDatabase.fileName}.dbb',
         size: stat.size,
         modifiedAt: stat.modified,
         kind: BackupItemKind.metadata,
@@ -144,12 +143,10 @@ Future<BackupScanResult> scanBackupItems({
     );
   }
 
-  // 资料库：library.db 存在时只扫 library/，旧 album/ 已迁移或不再使用。
-  // 否则继续按旧相册布局扫描，保证迁移完成前备份不空窗。
-  final libraryDatabaseFile = File(
-    p.join(dataDirectory.path, 'library', 'library.db'),
-  );
-  if (await libraryDatabaseFile.exists()) {
+  // 资料库：元数据在 workspace.db，对象只扫 library/；library/ 不存在时按
+  // 旧相册布局扫描媒体文件（元数据同样已在 workspace.db，不再扫旧 album.db）。
+  final libraryDirectory = Directory(p.join(dataDirectory.path, 'library'));
+  if (await libraryDirectory.exists()) {
     final libraryObjects = Directory(
       p.join(dataDirectory.path, 'library', 'objects'),
     );
@@ -181,21 +178,8 @@ Future<BackupScanResult> scanBackupItems({
         libraryBytes += stat.size;
       }
     }
-    final stat = await libraryDatabaseFile.stat();
-    items.add(
-      BackupItem(
-        key: 'library/library.db',
-        localPath: libraryDatabaseFile.path,
-        remoteRelative: 'library/library.db.dbb',
-        size: stat.size,
-        modifiedAt: stat.modified,
-        kind: BackupItemKind.libraryDatabase,
-        dateKey: libraryDateKey,
-      ),
-    );
-    libraryBytes += stat.size;
   } else {
-    // 旧相册：原图在 album/originals/ 下按年月存放，元数据在 album/album.db。
+    // 旧相册：原图在 album/originals/ 下按年月存放。
     final albumOriginals = Directory(
       p.join(dataDirectory.path, 'album', 'originals'),
     );
@@ -223,25 +207,6 @@ Future<BackupScanResult> scanBackupItems({
         albumCount++;
         albumBytes += stat.size;
       }
-    }
-
-    final albumDatabaseFile = File(
-      p.join(dataDirectory.path, 'album', 'album.db'),
-    );
-    if (await albumDatabaseFile.exists()) {
-      final stat = await albumDatabaseFile.stat();
-      items.add(
-        BackupItem(
-          key: 'album/album.db',
-          localPath: albumDatabaseFile.path,
-          remoteRelative: 'album/album.db.dbb',
-          size: stat.size,
-          modifiedAt: stat.modified,
-          kind: BackupItemKind.albumDatabase,
-          dateKey: albumDateKey,
-        ),
-      );
-      albumBytes += stat.size;
     }
   }
 

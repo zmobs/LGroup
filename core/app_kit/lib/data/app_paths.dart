@@ -17,6 +17,10 @@ class AppPaths {
 
   File get databaseFile => File(p.join(dataDirectory.path, 'do_builder.db'));
 
+  /// 宿主明文工作库：日记索引、资料库、相册、任务与网络 IP 历史。
+  File get workspaceDatabaseFile =>
+      File(p.join(dataDirectory.path, 'workspace.db'));
+
   /// 网址收藏插件的书签文件，与日记、曲库、密码库一起参与备份。
   File get webBookmarksFile =>
       File(p.join(dataDirectory.path, webBookmarksFileName));
@@ -119,6 +123,9 @@ class AppPaths {
 
     // 资料库可能先于密码库存在（用户只导入过照片/文件），不能把它当成空目录。
     if (await File(p.join(directory.path, 'library', 'library.db')).exists()) {
+      return true;
+    }
+    if (await File(p.join(directory.path, 'workspace.db')).exists()) {
       return true;
     }
 

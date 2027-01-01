@@ -11,6 +11,7 @@ import '../core/app_logger.dart';
 import '../data/library_database.dart';
 import '../data/library_media_types.dart';
 import '../data/library_type_rules.dart';
+import '../data/workspace_database.dart';
 import '../models/library_bucket.dart';
 import '../models/library_group.dart';
 import '../models/library_item.dart';
@@ -153,7 +154,7 @@ class LibraryService extends ChangeNotifier {
   Directory get diaryDirectory =>
       Directory(p.join(dataDirectory.path, 'diary'));
 
-  String get databasePath => p.join(_libraryDirectory.path, 'library.db');
+  String get databasePath => WorkspaceDatabase.fileFor(_libraryDirectory).path;
 
   Future<void> ensureReady() {
     final pending = _initializing;
@@ -168,7 +169,8 @@ class LibraryService extends ChangeNotifier {
   Future<void> _initialize() async {
     try {
       await LibraryMigrator.ensure(dataDirectory);
-      await _database.open();
+      final database = await _database.open();
+      await LibraryMigrator.ensureWorkspaceAlbum(dataDirectory, database);
     } catch (error, stackTrace) {
       _initializing = null;
       AppLogger.instance.error(
@@ -521,8 +523,7 @@ class LibraryService extends ChangeNotifier {
     required String ownerPlugin,
     required LibraryItemVisibility visibility,
   }) async {
-    if (visibility == LibraryItemVisibility.private &&
-        ownerPlugin.isNotEmpty) {
+    if (visibility == LibraryItemVisibility.private && ownerPlugin.isNotEmpty) {
       final shared = await _database.itemBySha256(
         hash,
         visibility: LibraryItemVisibility.shared,
@@ -553,8 +554,7 @@ class LibraryService extends ChangeNotifier {
       hash.substring(2, 4),
       '$hash$savedExtension',
     );
-    if (visibility == LibraryItemVisibility.private &&
-        ownerPlugin.isNotEmpty) {
+    if (visibility == LibraryItemVisibility.private && ownerPlugin.isNotEmpty) {
       return p.posix.join(
         'plugins',
         pluginDirectoryName(ownerPlugin),

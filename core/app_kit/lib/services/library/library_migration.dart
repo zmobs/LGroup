@@ -20,6 +20,77 @@ class LibraryMigrator {
 
   static const String _migratedMetaKey = 'album_migrated_at';
 
+  /// 相册与资料库共处 workspace.db 后，把旧相册遗留的 `assets` 表迁入
+  /// `items`（文件从 album/originals 搬到 library/objects）。
+  static Future<void> ensureWorkspaceAlbum(
+    Directory dataDirectory,
+    Database database,
+  ) async {
+    final albumDirectory = Directory(p.join(dataDirectory.path, 'album'));
+    final libraryDirectory = Directory(p.join(dataDirectory.path, 'library'));
+    final tables = await database.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'assets'",
+    );
+    if (tables.isEmpty) {
+      return;
+    }
+    final rows = await database.query(
+      'assets',
+      orderBy: 'taken_at ASC, imported_at ASC',
+    );
+    if (rows.isEmpty) {
+      return;
+    }
+    final migrated = await database.query(
+      'library_meta',
+      where: 'key = ?',
+      whereArgs: <Object?>[_migratedMetaKey],
+      limit: 1,
+    );
+    if (migrated.isNotEmpty) {
+      return;
+    }
+    final objectsDirectory = Directory(
+      p.join(libraryDirectory.path, 'objects'),
+    );
+    await objectsDirectory.create(recursive: true);
+    final batch = database.batch();
+    for (final row in rows) {
+      final item = await _migrateRow(
+        row: row,
+        albumDirectory: albumDirectory,
+        libraryDirectory: libraryDirectory,
+      );
+      batch.insert(
+        'items',
+        item.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    batch.insert('library_meta', <String, Object?>{
+      'key': _migratedMetaKey,
+      'value': DateTime.now().millisecondsSinceEpoch.toString(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await batch.commit(noResult: true);
+    try {
+      final originals = Directory(p.join(albumDirectory.path, 'originals'));
+      if (await originals.exists()) {
+        await originals.delete(recursive: true);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'LibraryMigrate',
+        '资料库迁移完成，但清理旧相册目录失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    AppLogger.instance.info(
+      'LibraryMigrate',
+      '工作库内旧相册已迁入资料库：${rows.length} 个条目',
+    );
+  }
+
   static Future<void> ensure(Directory dataDirectory) async {
     final libraryDirectory = Directory(p.join(dataDirectory.path, 'library'));
     final libraryDb = File(p.join(libraryDirectory.path, 'library.db'));
@@ -77,7 +148,7 @@ class LibraryMigrator {
         );
         await newDatabase.insert('items', item.toMap());
       }
-      await newDatabase.insert('app_meta', <String, Object?>{
+      await newDatabase.insert('library_meta', <String, Object?>{
         'key': _migratedMetaKey,
         'value': DateTime.now().millisecondsSinceEpoch.toString(),
       });

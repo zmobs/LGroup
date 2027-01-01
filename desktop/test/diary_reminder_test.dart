@@ -186,7 +186,15 @@ void main() {
     addTearDown(metaDb.close);
     final db = await metaDb.database;
 
-    expect(await db.getVersion(), DiaryMetaDatabase.schemaVersion);
+    final versions = await db.query(
+      'workspace_meta',
+      where: 'key = ?',
+      whereArgs: <Object?>['diary_schema_version'],
+    );
+    expect(
+      int.parse(versions.single['value']! as String),
+      DiaryMetaDatabase.schemaVersion,
+    );
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );

@@ -7,8 +7,10 @@ import '../models/library_bucket.dart';
 import '../models/library_group.dart';
 import '../models/library_item.dart';
 import 'library_type_rules.dart';
+import 'workspace_database.dart';
 
-/// 资料库元数据库：`library/library.db`。
+/// 资料库元数据：落在宿主明文工作库 `workspace.db` 的 `items` / `groups` /
+/// `type_rules` / `library_meta` 表。
 ///
 /// 它是明文库（与旧相册一致），未解锁保险箱也能访问；备份时由备份流程加密。
 ///
@@ -21,6 +23,7 @@ class LibraryDatabase {
 
   final Directory _directory;
   Database? _db;
+  WorkspaceLease? _lease;
 
   Future<Database> open() async {
     final existing = _db;
@@ -28,24 +31,65 @@ class LibraryDatabase {
       return existing;
     }
     await _directory.create(recursive: true);
-    _db = await openDatabase(
-      p.join(_directory.path, 'library.db'),
+    final lease = await WorkspaceDatabase.instance.acquire(
+      WorkspaceDomainRequest(
+        directory: _directory,
+        domain: 'library',
+        version: schemaVersion,
+        onCreate: _createFreshSchema,
+        onUpgrade: _upgradeSchema,
+        legacyFile: File(p.join(_directory.path, 'library.db')),
+        openLegacy: _openLegacy,
+        legacyTableRenames: const <String, String>{'app_meta': 'library_meta'},
+      ),
+    );
+    _lease = lease;
+    _db = lease.database;
+    await ensureTypeRules(lease.database);
+    return lease.database;
+  }
+
+  Future<void> close() async {
+    final lease = _lease;
+    _lease = null;
+    _db = null;
+    await lease?.close();
+  }
+
+  static Future<void> _createFreshSchema(DatabaseExecutor db) async {
+    await createSchema(db);
+    await ensureTypeRules(db);
+  }
+
+  static Future<void> _upgradeSchema(
+    DatabaseExecutor db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      await _upgradeToV2(db);
+    }
+    if (oldVersion < 3) {
+      await _migrateToV3(db);
+    }
+    if (oldVersion < 4) {
+      await _migrateToV4(db);
+    }
+    await ensureTypeRules(db);
+  }
+
+  static Future<Database?> _openLegacy(File legacyFile) async {
+    if (!await legacyFile.exists()) {
+      return null;
+    }
+    return openDatabase(
+      legacyFile.path,
       version: schemaVersion,
       onCreate: (db, version) async {
         await createSchema(db);
         await ensureTypeRules(db);
       },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await _upgradeToV2(db);
-        }
-        if (oldVersion < 3) {
-          await _migrateToV3(db);
-        }
-        if (oldVersion < 4) {
-          await _migrateToV4(db);
-        }
-      },
+      onUpgrade: _upgradeSchema,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -53,15 +97,9 @@ class LibraryDatabase {
         await ensureTypeRules(db);
       },
     );
-    return _db!;
   }
 
-  Future<void> close() async {
-    await _db?.close();
-    _db = null;
-  }
-
-  static Future<void> createSchema(Database db) async {
+  static Future<void> createSchema(DatabaseExecutor db) async {
     await _createItemsTable(db);
     await _createGroupsTable(db);
     await db.execute('''
@@ -74,19 +112,18 @@ class LibraryDatabase {
       )
     ''');
     await db.execute('''
-      CREATE TABLE app_meta (
+      CREATE TABLE library_meta (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )
     ''');
     await _createIndexes(db);
     await _createVisibilityIndexes(db);
-    await db.execute('PRAGMA user_version = $schemaVersion');
   }
 
   /// 共享条目全局按内容去重；插件私有条目只在同一插件的沙盒内去重，
   /// 不同插件的同名同内容文件互不影响。
-  static Future<void> _createVisibilityIndexes(Database db) async {
+  static Future<void> _createVisibilityIndexes(DatabaseExecutor db) async {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_items_owner ON items(owner_plugin)',
     );
@@ -104,7 +141,7 @@ class LibraryDatabase {
     );
   }
 
-  static Future<void> _createItemsTable(Database db) async {
+  static Future<void> _createItemsTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE items (
         id            TEXT PRIMARY KEY,
@@ -134,7 +171,7 @@ class LibraryDatabase {
     ''');
   }
 
-  static Future<void> _createGroupsTable(Database db) async {
+  static Future<void> _createGroupsTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE groups (
         id            TEXT PRIMARY KEY,
@@ -154,7 +191,7 @@ class LibraryDatabase {
     );
   }
 
-  static Future<void> _createIndexes(Database db) async {
+  static Future<void> _createIndexes(DatabaseExecutor db) async {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_items_imported '
       'ON items(imported_at DESC)',
@@ -183,7 +220,7 @@ class LibraryDatabase {
   }
 
   /// 补齐内置后缀规则；用户改过的行保持原样（`INSERT OR IGNORE`）。
-  static Future<void> ensureTypeRules(Database db) async {
+  static Future<void> ensureTypeRules(DatabaseExecutor db) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final rule in LibraryTypeRules.defaultRules()) {
       await db.insert('type_rules', <String, Object?>{
@@ -433,7 +470,7 @@ class LibraryDatabase {
   Future<String?> readMeta(String key) async {
     final db = await open();
     final rows = await db.query(
-      'app_meta',
+      'library_meta',
       columns: ['value'],
       where: 'key = ?',
       whereArgs: [key],
@@ -444,7 +481,7 @@ class LibraryDatabase {
 
   Future<void> writeMeta(String key, String value) async {
     final db = await open();
-    await db.insert('app_meta', <String, Object?>{
+    await db.insert('library_meta', <String, Object?>{
       'key': key,
       'value': value,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -468,7 +505,7 @@ class LibraryDatabase {
     'idx_group_items_item',
   ];
 
-  static Future<void> _upgradeToV2(Database db) async {
+  static Future<void> _upgradeToV2(DatabaseExecutor db) async {
     await db.execute('ALTER TABLE groups ADD COLUMN parent_id TEXT');
     await db.execute(
       "ALTER TABLE groups ADD COLUMN folder_type TEXT NOT NULL DEFAULT 'any'",
@@ -482,7 +519,7 @@ class LibraryDatabase {
     );
   }
 
-  static Future<void> _migrateToV3(Database db) async {
+  static Future<void> _migrateToV3(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE type_rules (
         extension  TEXT PRIMARY KEY,
@@ -601,11 +638,11 @@ class LibraryDatabase {
     }
 
     await _createIndexes(db);
-    await db.insert('app_meta', <String, Object?>{
+    await db.insert('library_meta', <String, Object?>{
       'key': 'v3_migrated_at',
       'value': '$now',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    await db.insert('app_meta', <String, Object?>{
+    await db.insert('library_meta', <String, Object?>{
       'key': 'type_rules_revision',
       'value': '1',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -629,7 +666,7 @@ class LibraryDatabase {
   /// - 旧的 `plugin:<id>` 来源条目迁为 private，归属该插件；
   /// - 其他来源（file / diary / satellite / 空）保持 shared；
   /// - 去掉 sha256 的全局唯一约束，改为「共享全局唯一 + 私有按插件唯一」。
-  static Future<void> _migrateToV4(Database db) async {
+  static Future<void> _migrateToV4(DatabaseExecutor db) async {
     final oldItems = await db.query('items');
     for (final name in _v3ItemIndexes) {
       await db.execute('DROP INDEX IF EXISTS $name');
@@ -639,7 +676,9 @@ class LibraryDatabase {
     for (final row in oldItems) {
       final sourceKind = row['source_kind'] as String? ?? '';
       final isPlugin = sourceKind.startsWith('plugin:');
-      final owner = isPlugin ? sourceKind.substring('plugin:'.length).trim() : '';
+      final owner = isPlugin
+          ? sourceKind.substring('plugin:'.length).trim()
+          : '';
       await db.insert('items', <String, Object?>{
         'id': row['id'],
         'sha256': row['sha256'],
@@ -669,7 +708,7 @@ class LibraryDatabase {
     await _createVisibilityIndexes(db);
   }
 
-  static Future<bool> _tableExists(Database db, String table) async {
+  static Future<bool> _tableExists(DatabaseExecutor db, String table) async {
     final rows = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
       [table],
@@ -677,7 +716,7 @@ class LibraryDatabase {
     return rows.isNotEmpty;
   }
 
-  static Future<LibraryTypeRules> _loadRules(Database db) async {
+  static Future<LibraryTypeRules> _loadRules(DatabaseExecutor db) async {
     final rows = await db.query('type_rules');
     return LibraryTypeRules(<String, LibraryTypeRule>{
       for (final row in rows)
