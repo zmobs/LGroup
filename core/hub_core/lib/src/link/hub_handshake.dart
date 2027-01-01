@@ -11,6 +11,34 @@ import 'hub_peer_store.dart';
 /// 握手角色：Hub 主动发送 hello，Peer 应答。
 enum HubHandshakeRole { hub, peer }
 
+/// Hub 侧收到的本地一次性 join 请求（peer hello 的 `join` 字段 + 帧内设备身份）。
+class HubJoinRequest {
+  const HubJoinRequest({
+    required this.code,
+    required this.deviceId,
+    required this.publicKey,
+    required this.keyId,
+    required this.kind,
+    required this.name,
+    required this.platform,
+    required this.profile,
+  });
+
+  final String code;
+  final String deviceId;
+  final String publicKey;
+  final String keyId;
+  final String kind;
+  final String name;
+  final String platform;
+  final Map<String, dynamic> profile;
+}
+
+/// Hub 侧校验 join code 并写 pin / 绑定分身记录；拒绝时返回 null。
+typedef HubJoinAcceptor = Future<HubTrustedPeer?> Function(
+  HubJoinRequest request,
+);
+
 /// HubLink 端到端握手（§4.2）：双向 pin 校验 + nonce/时间戳 transcript 签名 +
 /// 临时 X25519 ECDH 派生会话密钥。LAN 与 relay 共用同一套状态机。
 ///
@@ -32,6 +60,8 @@ class HubHandshake {
     String hubPublicKey = '',
     String peerPublicKey = '',
     this.peerLookup,
+    this.joinAcceptor,
+    this.joinPayload,
     this.purpose = 'lan',
     this.peerKeyId = '',
     this.profile = const <String, dynamic>{},
@@ -77,6 +107,12 @@ class HubHandshake {
 
   /// Hub 侧动态 pin 查找（接受客户端/手机入站连接时按 peer hello 的 deviceId 查 pin）。
   final HubTrustedPeer? Function(String peerId)? peerLookup;
+
+  /// Hub 侧本地 join 受理：pin 未命中时用 peer hello 的 `join` 校验一次性码。
+  final HubJoinAcceptor? joinAcceptor;
+
+  /// Peer 侧首次连 Hub 时随 peer hello 发出的 `join` 字段（含一次性 code）。
+  final Map<String, dynamic>? joinPayload;
   final String purpose;
   final String peerKeyId;
   final Map<String, dynamic> profile;
@@ -234,7 +270,15 @@ class HubHandshake {
     final deviceKey = frame['deviceKey'] as String;
     final lookup = peerLookup;
     if (lookup != null) {
-      final pinned = lookup(incomingDeviceId);
+      var pinned = lookup(incomingDeviceId);
+      if ((pinned == null || pinned.revoked) && joinAcceptor != null) {
+        pinned = await _tryAcceptJoin(
+          frame: frame,
+          incomingDeviceId: incomingDeviceId,
+          deviceKey: deviceKey,
+          keyId: keyId,
+        );
+      }
       if (pinned == null || pinned.revoked) {
         throw const HubProtocolException(
           HubErrorCode.untrustedPeer,
@@ -304,6 +348,60 @@ class HubHandshake {
     return <Map<String, dynamic>>[
       HubProtocol.hubAuth(role: HubAuthRole.hub, sig: signature),
     ];
+  }
+
+  /// pin 未命中且帧内带 `join` 时，交给 [HubJoinAcceptor] 校验一次性码。
+  Future<HubTrustedPeer?> _tryAcceptJoin({
+    required Map<String, dynamic> frame,
+    required String incomingDeviceId,
+    required String deviceKey,
+    required String keyId,
+  }) async {
+    final acceptor = joinAcceptor;
+    final rawJoin = frame['join'];
+    if (acceptor == null || rawJoin is! Map) {
+      return null;
+    }
+    final code = rawJoin['code'];
+    if (code is! String || code.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final keyBytes = base64Decode(deviceKey.trim());
+      if (keyBytes.length != 32) {
+        return null;
+      }
+    } on FormatException {
+      return null;
+    }
+    final profile = <String, dynamic>{};
+    final rawProfile = rawJoin['profile'] ?? frame['profile'];
+    if (rawProfile is Map) {
+      profile.addAll(Map<String, dynamic>.from(rawProfile));
+    }
+    String text(Object? value, String fallback) {
+      if (value is String && value.trim().isNotEmpty) {
+        return value.trim();
+      }
+      return fallback;
+    }
+
+    final peer = await acceptor(
+      HubJoinRequest(
+        code: code,
+        deviceId: incomingDeviceId,
+        publicKey: deviceKey,
+        keyId: keyId,
+        kind: text(rawJoin['kind'], 'satellite'),
+        name: text(rawJoin['name'], incomingDeviceId),
+        platform: text(rawJoin['platform'], ''),
+        profile: profile,
+      ),
+    );
+    if (peer == null || peer.peerId != incomingDeviceId) {
+      return null;
+    }
+    return peer;
   }
 
   Future<List<Map<String, dynamic>>> _hubOnPeerAuth(
@@ -405,19 +503,22 @@ class HubHandshake {
     _tsH = (frame['ts'] as num).toInt();
     _transcript = _buildTranscript();
     _phase = 1;
-    return <Map<String, dynamic>>[
-      HubProtocol.helloFromPeer(
-        deviceId: deviceId,
-        keyId: identity.keyId,
-        deviceKey: identity.signingPublicKeyBase64,
-        nonceD: _nonceD,
-        ts: _tsD,
-        profile: profile,
-        purpose: purpose,
-        ephemeralKey: _ephD,
-        hubId: hubId,
-      ),
-    ];
+    final hello = HubProtocol.helloFromPeer(
+      deviceId: deviceId,
+      keyId: identity.keyId,
+      deviceKey: identity.signingPublicKeyBase64,
+      nonceD: _nonceD,
+      ts: _tsD,
+      profile: profile,
+      purpose: purpose,
+      ephemeralKey: _ephD,
+      hubId: hubId,
+    );
+    final join = joinPayload;
+    if (join != null && join.isNotEmpty) {
+      hello['join'] = join;
+    }
+    return <Map<String, dynamic>>[hello];
   }
 
   Future<List<Map<String, dynamic>>> _peerOnHubAuth(

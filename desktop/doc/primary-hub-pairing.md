@@ -1,6 +1,6 @@
 # 主终端 Hub 配对 / 信任管理契约（2026-12-31）
 
-> 关联：[primary-hub-handoff.md](./primary-hub-handoff.md) §3.4/§5、[primary-hub-design.md](./primary-hub-design.md)、[cli-first.md](./cli-first.md)。
+> 关联：[primary-hub-handoff.md](./primary-hub-handoff.md) §3.4/§5、[primary-hub-design.md](./primary-hub-design.md)、[cli-first.md](./cli-first.md)、[primary-hub-satellite-unification.md](./primary-hub-satellite-unification.md)（2027-01 起 Hub 模式分身/设备统一与空白设备安装以该文为准）。
 > 本文记录桌面侧已落地的配对 / 信任管理入口、安装脚本与 Hub 部署脚本的配对参数契约，以及仍待服务端包装脚本/后续端点补齐的遗留项。
 > 桌面侧（本仓）不修改 worker Dart 源码；安装脚本改动限定在 `lg-agent-worker/agent/deploy/**`。
 
@@ -31,6 +31,7 @@
   - 从 `hub.status` 的 `hubId` / `hubKey` / `hubKeyId` 拼入 `--hub-id` / `--hub-key` / `--hub-key-id`（Windows 为 `-HubId` / `-HubKey` / `-HubKeyId`）；
   - 从 Hub 配置（`config.json` 的 `hub` 区块，兼容 `<数据目录>/config.json`）或 `hub.status` 读取可选 `relay*` / `backup*` / `blobStage*` 参数，缺失时对应 flag 不传；
   - Hub 未运行或公钥/身份未就绪时只展示明确引导（启动 Hub / 重新对账），不生成无效命令；公钥非法（非 base64 32 字节）同样拦截。
+  - **空白设备一键安装**（2027-01）：卡片为账号名下空闲分身席位生成带 Hub 配对参数的一键安装命令（`buildHubInstallCommandWithPairing`）：云端一次性 6 位名额码负责换产物票据、下载安装并写凭据，Hub `hubId`/`hubKey` 负责安装后自动 pin 主终端；支持在卡片内直接「添加分身」新建席位。未登录账号时给出去登录引导；手动 `dobuilder-agent hub pair ...` 命令折叠为「目标设备已装分身时」兜底。
 
 ## 2. Worker / 安装脚本配对契约（安装脚本侧已接）
 

@@ -550,6 +550,16 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// Hub 配置（`config.json` 的 `hub` 区块）：用于可选 relay/backup 参数透传。
   Map<String, dynamic> _hubConfig = const <String, dynamic>{};
 
+  /// Hub 模式下空白设备的一键安装命令，按席位 id 暂存（含配对码与过期时间）。
+  final Map<String, _HubInstallEntry> _hubCommands =
+      <String, _HubInstallEntry>{};
+
+  /// Hub 模式是否已尝试读取云端分身席位（登录后自动补拉）。
+  bool _hubSlotsLoaded = false;
+
+  /// Hub 模式下席位/配额/产物签名；签名不变时不 setState，避免整页反复重建。
+  String _hubSlotsSignature = '';
+
   bool _loading = true;
   bool _refreshing = false;
   bool _busy = false;
@@ -723,6 +733,84 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     if (deviceController != null) {
       await deviceController.refreshHubDevices();
     }
+    await _loadHubSlots();
+  }
+
+  /// Hub 模式下补拉云端分身席位与产物索引：空席位要先生成 6 位配对码才能
+  /// 组装带 Hub 配对参数的一键安装命令（写凭据用的仍是云端名额码）。
+  Future<void> _loadHubSlots() async {
+    final account = widget.account;
+    if (account == null || !account.signedIn) {
+      _hubSlotsLoaded = true;
+      final cleared = _hubSlotsSignature.isNotEmpty;
+      if (!mounted || !cleared) {
+        return;
+      }
+      _hubSlotsSignature = '';
+      setState(() {
+        _slots = const <TerminalSlot>[];
+        _limits = null;
+        _credentials = null;
+        _artifacts = const <SatelliteArtifact>[];
+        _hubCommands.clear();
+      });
+      return;
+    }
+    try {
+      final store = account.data;
+      await store.loadSlots();
+      await store.loadArtifacts();
+      if (!mounted) {
+        return;
+      }
+      final credentials = account.terminal;
+      final signature = _hubSlotsSignatureOf(
+        store.slots,
+        store.slotsLimits,
+        credentials?.terminalId ?? '',
+        store.artifacts.length,
+      );
+      _hubSlotsLoaded = true;
+      if (signature == _hubSlotsSignature) {
+        return;
+      }
+      _hubSlotsSignature = signature;
+      setState(() {
+        _slots = store.slots;
+        _limits = store.slotsLimits;
+        _credentials = credentials;
+        _artifacts = store.artifacts;
+        _hubCommands.removeWhere(
+          (slotId, _) => !store.slots.any((slot) => slot.id == slotId),
+        );
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '读取 Hub 模式分身席位失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _hubSlotsLoaded = true;
+      }
+    }
+  }
+
+  static String _hubSlotsSignatureOf(
+    List<TerminalSlot> slots,
+    TerminalSlotLimits? limits,
+    String terminalId,
+    int artifactCount,
+  ) {
+    return <String>[
+      for (final slot in slots)
+        '${slot.id}|${slot.status.name}|${slot.terminalId ?? ''}|'
+            '${slot.pairingCode}|${slot.label}',
+      '${limits?.satellites}|${limits?.used}',
+      terminalId,
+      '$artifactCount',
+    ].join(';');
   }
 
   static bool _sameMap(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -759,7 +847,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
             return;
           }
           final hub = _hubController;
-          if (hub != null && (!hub.hubPeersLoaded || _hubConfig.isEmpty)) {
+          if (hub != null &&
+              (!hub.hubPeersLoaded || _hubConfig.isEmpty || !_hubSlotsLoaded)) {
             unawaited(_refreshHubState());
           }
         });
@@ -817,12 +906,18 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   }
 
   void _handleAccountChanged() {
-    if (!mounted || _hubMode) {
+    if (!mounted) {
       return;
     }
     final signedIn = widget.account?.signedIn ?? false;
     final changed = signedIn != _wasSignedIn;
     _wasSignedIn = signedIn;
+    if (_hubMode) {
+      if (changed && widget.isActive) {
+        unawaited(_loadHubSlots());
+      }
+      return;
+    }
     final uiSignature = _buildAccountUiSignature();
     if (uiSignature != _accountUiSignature) {
       _accountUiSignature = uiSignature;
@@ -1558,6 +1653,138 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       return;
     }
     await _showSlotActions(_slotById(fresh.id) ?? fresh);
+  }
+
+  /// Hub 模式下为空白设备新增分身席位，建完直接生成一键安装命令。
+  Future<void> _createHubSlot() async {
+    final account = widget.account;
+    if (account == null || !account.signedIn || _busy) {
+      return;
+    }
+    if (_quota.isFull) {
+      context.showAppMessage(
+        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先在实例菜单里删除一个旧实例，再新增。',
+      );
+      return;
+    }
+    final values = await showDialog<TerminalSlotFormResult>(
+      context: context,
+      builder: (dialogContext) =>
+          TerminalSlotEditorDialog(implementations: _effectiveImplementations),
+    );
+    if (values == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    TerminalSlot? created;
+    try {
+      created = await _createSlotAction(
+        label: values.label,
+        platform: values.platform,
+        chatEnabled: values.chatEnabled,
+        approvalMode: values.approvalMode,
+        allowWriteAuto: values.allowWriteAuto,
+        allowMediumAuto: values.allowMediumAuto,
+        extra: satelliteSlotExtra(
+          const <String, String>{},
+          implId: values.implId,
+          arch: values.arch,
+        ),
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已新增分身实例「${values.label}」。');
+      await _loadHubSlots();
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('新增实例失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+    if (!mounted || created == null) {
+      return;
+    }
+    final fresh = _slotById(created.id) ?? created;
+    await _generateHubInstall(fresh);
+  }
+
+  /// 为 Hub 模式的空白设备生成「一键安装 + Hub pin」命令：云端 6 位名额码负责
+  /// 换下载票据与写凭据，Hub 的 hubId / hubKey 负责安装后自动 pin 住主终端。
+  Future<void> _generateHubInstall(TerminalSlot slot) async {
+    final account = widget.account;
+    final hub = _hubController;
+    if (account == null || !account.signedIn || hub == null || _busy) {
+      return;
+    }
+    final hubChat = hub is HubChatController ? hub : null;
+    final resolution = resolveHubPairOptions(
+      connected: hub.isConnected,
+      hubId: hub.hubId,
+      hubKey: hub.hubPublicKey,
+      hubKeyId: hub.hubKeyId,
+      hubStatus: hubChat?.hubStatus,
+      hubConfig: _hubConfig,
+    );
+    if (!resolution.isReady) {
+      context.showAppMessage(resolution.guidance);
+      return;
+    }
+    final serverUrl = normalizeChatServerUrl(
+      account.serverUrl.isNotEmpty
+          ? account.serverUrl
+          : (account.terminal?.serverUrl ?? ''),
+    );
+    if (serverUrl.isEmpty) {
+      context.showAppError('缺少服务器地址，请重新登录后再生成。');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final code = await _createPairingCodeAction(
+        slot.id,
+        room: slot.room.isEmpty ? null : slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      final result = buildHubInstallCommandWithPairing(
+        serverUrl: serverUrl,
+        platform: slot.platform,
+        code: code.code,
+        arch: slot.arch,
+        pairing: resolution,
+      );
+      if (!result.isReady) {
+        context.showAppError(result.guidance);
+        return;
+      }
+      setState(() {
+        _codes[slot.id] = code;
+        _hubCommands[slot.id] = _HubInstallEntry(
+          code: code,
+          command: result.command,
+        );
+      });
+      await Clipboard.setData(ClipboardData(text: result.command));
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('一键安装命令已生成并复制，在目标机器终端执行即可。');
+      await _loadHubSlots();
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('生成一键安装命令失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
   /// 一键补齐产物索引里已发布 agent 产物的平台各一个常用实例（只补缺的）。
@@ -2842,7 +3069,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               PageHeader(
-                title: '终端',
+                title: '分身',
                 subtitle: '主终端中心化：在线由主终端 Hub 与 peer 链路状态决定，不读云端通道。',
                 actions: <PageHeaderAction>[
                   PageHeaderAction(
@@ -2868,6 +3095,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                       scheme: scheme,
                       hub: hub,
                       hubConfig: _hubConfig,
+                      accountSignedIn: widget.account?.signedIn ?? false,
+                      slots: _slots,
+                      quota: _quota,
+                      commands: _hubCommands,
+                      busy: _busy,
+                      onCreateSlot: () => unawaited(_createHubSlot()),
+                      onGenerate: (slot) =>
+                          unawaited(_generateHubInstall(slot)),
                     ),
                     if (widget.networkSupervisor != null)
                       NetworkChannelsPanel(
@@ -3266,22 +3501,44 @@ class _HubServiceStatusCard extends StatelessWidget {
   }
 }
 
+/// Hub 模式下为某个席位暂存的一键安装命令（配对码 + 已拼好的命令行）。
+class _HubInstallEntry {
+  const _HubInstallEntry({required this.code, required this.command});
+
+  final PairingCode code;
+  final String command;
+}
+
 class _HubInstallPairCard extends StatelessWidget {
   const _HubInstallPairCard({
     required this.scheme,
     required this.hub,
     required this.hubConfig,
+    required this.accountSignedIn,
+    required this.slots,
+    required this.quota,
+    required this.commands,
+    required this.busy,
+    required this.onCreateSlot,
+    required this.onGenerate,
   });
 
   final ColorScheme scheme;
   final HubPairingController hub;
   final Map<String, dynamic> hubConfig;
+  final bool accountSignedIn;
+  final List<TerminalSlot> slots;
+  final TerminalSlotLimits quota;
+  final Map<String, _HubInstallEntry> commands;
+  final bool busy;
+  final VoidCallback onCreateSlot;
+  final ValueChanged<TerminalSlot> onGenerate;
 
   Future<void> _copyCommand(BuildContext context, String command) async {
     try {
       await Clipboard.setData(ClipboardData(text: command));
       if (context.mounted) {
-        context.showAppMessage('Hub 配对命令已复制，可在目标设备执行。');
+        context.showAppMessage('安装 / 配对命令已复制，可在目标设备执行。');
       }
     } on Object catch (error) {
       if (context.mounted) {
@@ -3307,6 +3564,9 @@ class _HubInstallPairCard extends StatelessWidget {
       if (options != null && options.backupUrl.isNotEmpty) '云端备份',
       if (options != null && options.blobStageUrl.isNotEmpty) 'R2 临时投递',
     ];
+    final unclaimed = slots
+        .where((slot) => !slot.isPrimary && !slot.isRevoked && slot.isUnclaimed)
+        .toList(growable: false);
     return Container(
       key: const ValueKey<String>('hub-install-pair-card'),
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -3335,14 +3595,6 @@ class _HubInstallPairCard extends StatelessWidget {
                   style: AppTextStyles.bodyStrong(scheme),
                 ),
               ),
-              if (options != null)
-                TextButton.icon(
-                  key: const ValueKey<String>('hub-install-pair-copy'),
-                  onPressed: () =>
-                      unawaited(_copyCommand(context, options.pairCommand())),
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('复制命令'),
-                ),
             ],
           ),
           const AppGap.xs(),
@@ -3354,22 +3606,210 @@ class _HubInstallPairCard extends StatelessWidget {
             )
           else ...<Widget>[
             Text(
-              '安装脚本会自动附带 Hub 配对参数（--hub-id / --hub-key / --hub-key-id）'
+              '空白设备：为分身席位生成一键安装命令，自动附带 Hub 配对参数'
+              '（--hub-id / --hub-key / --hub-key-id）'
               '${extras.isEmpty ? '' : '，并透传 ${extras.join(' / ')} 可选参数'}；'
-              '也可在目标设备手动执行：',
+              '目标机器执行后自动下载、安装并 pin 主终端。',
               style: AppTextStyles.small(scheme),
             ),
             const AppGap.sm(),
+            if (!accountSignedIn)
+              Text(
+                '请先用左下角账号按钮登录：空白设备需要 6 位一次性配对码换产物下载票据。',
+                key: const ValueKey<String>('hub-install-pair-signin-guidance'),
+                style: AppTextStyles.small(scheme),
+              )
+            else ...<Widget>[
+              for (final slot in unclaimed) ...<Widget>[
+                _HubBlankSlotRow(
+                  scheme: scheme,
+                  slot: slot,
+                  entry: commands[slot.id],
+                  busy: busy,
+                  onGenerate: () => onGenerate(slot),
+                  onCopy: (command) =>
+                      unawaited(_copyCommand(context, command)),
+                ),
+                const AppGap.xs(),
+              ],
+              if (unclaimed.isEmpty)
+                Text(
+                  '还没有空闲分身席位：点「添加分身」新建实例，再生成安装命令由空白设备接入。',
+                  style: AppTextStyles.small(scheme),
+                ),
+              const AppGap.xs(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Tooltip(
+                  message: quota.isFull ? '分身实例已满：先在实例菜单里删除一个旧实例' : '',
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey<String>('hub-install-add-slot'),
+                    onPressed: busy || quota.isFull ? null : onCreateSlot,
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('添加分身'),
+                  ),
+                ),
+              ),
+            ],
+            const AppGap.sm(),
+            Material(
+              type: MaterialType.transparency,
+              child: Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  key: const PageStorageKey<String>('hub-manual-pair'),
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  title: Text(
+                    '手动配对（目标设备已装分身时）',
+                    style: AppTextStyles.small(scheme),
+                  ),
+                  children: <Widget>[
+                    Text(
+                      '已装分身可用下面的命令手动 pin 主终端公钥：',
+                      style: AppTextStyles.small(scheme),
+                    ),
+                    const AppGap.xs(),
+                    PageStorage(
+                      key: const PageStorageKey<String>('hub-manual-pair-cmd'),
+                      bucket: PageStorageBucket(),
+                      child: Container(
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                        ),
+                        child: SelectableText(
+                          options.pairCommand(),
+                          key: const ValueKey<String>(
+                            'hub-install-pair-command',
+                          ),
+                          style: AppTextStyles.code(scheme),
+                        ),
+                      ),
+                    ),
+                    const AppGap.xs(),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey<String>('hub-install-pair-copy'),
+                        onPressed: () => unawaited(
+                          _copyCommand(context, options.pairCommand()),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('复制命令'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 一张空闲分身席位行：生成 / 换一条一键安装命令，并展示已生成的命令。
+class _HubBlankSlotRow extends StatelessWidget {
+  const _HubBlankSlotRow({
+    required this.scheme,
+    required this.slot,
+    required this.entry,
+    required this.busy,
+    required this.onGenerate,
+    required this.onCopy,
+  });
+
+  final ColorScheme scheme;
+  final TerminalSlot slot;
+  final _HubInstallEntry? entry;
+  final bool busy;
+  final VoidCallback onGenerate;
+  final ValueChanged<String> onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = entry;
+    final remaining = pending?.code.remaining ?? Duration.zero;
+    final expired = pending != null && remaining == Duration.zero;
+    final label = slot.platformLabel.isEmpty
+        ? slot.deviceName
+        : '${slot.deviceName} · ${slot.platformLabel}'
+              '${slot.arch.isEmpty ? '' : ' ${slot.arch}'}';
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(label, style: AppTextStyles.cardTitle(scheme)),
+                    if (pending != null)
+                      Text(
+                        expired
+                            ? '安装命令里的配对码已过期，请换一条。'
+                            : '配对码 ${pending.code.code} · '
+                                  '${twoDigits(remaining.inMinutes)}:'
+                                  '${twoDigits(remaining.inSeconds % 60)} 后失效',
+                        style: AppTextStyles.small(scheme),
+                      ),
+                  ],
+                ),
+              ),
+              const AppGap.sm(),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.tonalIcon(
+                  key: ValueKey<String>('hub-install-generate-${slot.id}'),
+                  onPressed: busy ? null : onGenerate,
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                  label: Text(
+                    pending == null ? '生成一键安装命令' : (expired ? '重新生成' : '换一条'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (pending != null && !expired) ...<Widget>[
+            const AppGap.xs(),
             Container(
               padding: const EdgeInsets.all(AppSpacing.sm),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
+                color: scheme.surface.withValues(alpha: 0.7),
                 borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.35),
+                ),
               ),
               child: SelectableText(
-                options.pairCommand(),
-                key: const ValueKey<String>('hub-install-pair-command'),
+                pending.command,
+                key: ValueKey<String>('hub-blank-install-command-${slot.id}'),
                 style: AppTextStyles.code(scheme),
+              ),
+            ),
+            const AppGap.xs(),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: ValueKey<String>('hub-blank-install-copy-${slot.id}'),
+                onPressed: () => onCopy(pending.command),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('复制安装命令'),
               ),
             ),
           ],

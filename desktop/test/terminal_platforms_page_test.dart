@@ -1454,6 +1454,16 @@ void main() {
     expect(find.text('在线'), findsOneWidget);
     expect(find.text('未连接主终端'), findsOneWidget);
     expect(find.textContaining('LAN / 中转'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('hub-install-pair-signin-guidance')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('hub-install-pair-command')),
+      findsNothing,
+    );
+    await tester.tap(find.text('手动配对（目标设备已装分身时）'));
+    await tester.pump(const Duration(milliseconds: 400));
     final command = tester.widget<SelectableText>(
       find.byKey(const ValueKey<String>('hub-install-pair-command')),
     );

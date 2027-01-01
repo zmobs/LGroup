@@ -154,6 +154,23 @@ class HubPeerStore {
     return true;
   }
 
+  /// 恢复被撤销的 pin（清掉 revoked_at）；记录不存在或未撤销返回 false。
+  bool restore(String peerId) {
+    final id = peerId.trim();
+    final existing = find(id);
+    if (existing == null || !existing.revoked) {
+      return false;
+    }
+    db.transaction(() {
+      db.raw.execute(
+        'UPDATE trusted_peers SET revoked_at = NULL WHERE peer_id = ?',
+        <Object?>[id],
+      );
+    });
+    _emitPeersUpdated();
+    return true;
+  }
+
   /// 彻底删除 pin 记录；返回是否删到了行。
   bool remove(String peerId) {
     final removed = db.transaction(() {

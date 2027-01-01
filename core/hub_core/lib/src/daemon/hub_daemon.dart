@@ -15,6 +15,7 @@ import '../commands/command_dedupe.dart';
 import '../host/hub_host_migration.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
+import '../link/hub_handshake.dart';
 import '../link/hub_keys.dart';
 import '../link/hub_lan_link.dart';
 import '../link/hub_link_manager.dart';
@@ -25,6 +26,7 @@ import '../link/hub_link_session.dart';
 import '../orchestrator/llm_client.dart';
 import '../orchestrator/local_capability_bridge.dart';
 import '../storage/hub_database.dart';
+import '../storage/hub_satellite_store.dart';
 import '../storage/schema.dart';
 import '../room/hub_room.dart';
 import '../room/hub_run_store.dart';
@@ -172,6 +174,7 @@ class HubDaemon {
   HubClientFrameDispatcher? _clientFrameDispatcher;
   HubPeerStore? _peerStore;
   HubDeviceStore? _deviceStore;
+  HubSatelliteStore? _satelliteStore;
   HubLinkManager? _linkManager;
   HubTaskEngine? _taskEngine;
   HubRunEngine? _runEngine;
@@ -261,6 +264,9 @@ class HubDaemon {
   /// 本地设备名册（`devices`）。
   HubDeviceStore? get deviceStore => _deviceStore;
 
+  /// Hub 本地分身记录（`hub_satellites`，分身/设备统一记录）。
+  HubSatelliteStore? get satelliteStore => _satelliteStore;
+
   /// 多链路管理器（在线状态由就绪链路派生）。
   HubLinkManager? get linkManager => _linkManager;
 
@@ -314,6 +320,7 @@ class HubDaemon {
       identity: keys,
       hubId: identity.hubId,
       peerLookup: peers.find,
+      joinAcceptor: _acceptHubJoin,
       transport: transport,
       purpose: 'lan',
       epoch: identity.epoch,
@@ -347,6 +354,58 @@ class HubDaemon {
         // 关闭失败忽略。
       }
     }
+  }
+
+  /// 本地一次性 join code 受理：校验并消费 code → 写 pin（trusted_peers）→
+  /// 绑定 `hub_satellites.device_id` 并 upsert 设备名册。拒绝返回 null。
+  Future<HubTrustedPeer?> _acceptHubJoin(HubJoinRequest request) async {
+    final peerStore = _peerStore;
+    final satelliteStore = _satelliteStore;
+    final deviceStore = _deviceStore;
+    if (peerStore == null || satelliteStore == null) {
+      return null;
+    }
+    final satellite = satelliteStore.acceptJoin(
+      code: request.code,
+      deviceId: request.deviceId,
+    );
+    if (satellite == null) {
+      return null;
+    }
+    final kind = switch (request.kind.trim()) {
+      'ui' => 'ui',
+      'mobile' => 'mobile',
+      'cli' => 'cli',
+      _ => 'satellite',
+    };
+    final name = request.name.trim().isEmpty
+        ? satellite.label
+        : request.name.trim();
+    final platform = request.platform.trim().isEmpty
+        ? satellite.platform
+        : request.platform.trim();
+    final peer = peerStore.pair(
+      peerId: request.deviceId,
+      kind: kind,
+      publicKey: request.publicKey,
+      keyId: request.keyId,
+      name: name,
+      platform: platform,
+      profile: request.profile,
+    );
+    deviceStore?.upsertDevice(
+      botId: 'bot_${request.deviceId}',
+      terminalId: request.deviceId,
+      name: name,
+      slotId: satellite.id,
+      platform: platform,
+      kind: kind,
+      approvalMode: satellite.approvalMode,
+      allowWriteAuto: satellite.allowWriteAuto,
+      allowMediumAuto: satellite.allowMediumAuto,
+      lastSeenAtMs: _nowMs(),
+    );
+    return peer;
   }
 
   /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
@@ -389,6 +448,7 @@ class HubDaemon {
     HubClientFrameDispatcher? clientFrameDispatcher;
     HubPeerStore? peerStore;
     HubDeviceStore? deviceStore;
+    HubSatelliteStore? satelliteStore;
     HubLinkManager? linkManager;
     HubTaskEngine? taskEngine;
     HubIdentityKeys? identityKeys;
@@ -427,6 +487,49 @@ class HubDaemon {
       identityKeys = await HubKeyStore(paths.identityFile).loadOrCreate();
       peerStore = HubPeerStore(db, events: events, clock: _clock);
       deviceStore = HubDeviceStore(db, events: events, clock: _clock);
+      satelliteStore = HubSatelliteStore(db, events: events, clock: _clock);
+      // 旧库升级：按已信任 peer / 设备名册回填分身记录（幂等，已有则跳过）。
+      final seeds = <HubSatelliteSeed>[];
+      final seededDeviceIds = <String>{};
+      for (final device in deviceStore.listDevices()) {
+        if (device.kind != 'satellite') {
+          continue;
+        }
+        final deviceId = device.terminalId.trim();
+        if (deviceId.isEmpty || !seededDeviceIds.add(deviceId)) {
+          continue;
+        }
+        seeds.add(
+          HubSatelliteSeed(
+            deviceId: deviceId,
+            id: device.slotId,
+            label: device.name,
+            platform: device.platform,
+            approvalMode: device.approvalMode,
+            allowWriteAuto: device.allowWriteAuto,
+            allowMediumAuto: device.allowMediumAuto,
+          ),
+        );
+      }
+      for (final peer in peerStore.list(includeRevoked: true)) {
+        if (peer.kind != 'satellite') {
+          continue;
+        }
+        final deviceId = peer.peerId.trim();
+        if (deviceId.isEmpty || !seededDeviceIds.add(deviceId)) {
+          continue;
+        }
+        seeds.add(
+          HubSatelliteSeed(
+            deviceId: deviceId,
+            label: peer.name,
+            platform: peer.platform,
+          ),
+        );
+      }
+      if (seeds.isNotEmpty) {
+        satelliteStore.backfillFromPeers(seeds: seeds);
+      }
       linkManager = HubLinkManager(events: events, clock: _clock);
       final deviceStoreForLink = deviceStore;
       linkEvents = events.stream
@@ -923,6 +1026,7 @@ class HubDaemon {
       _clientFrameDispatcher = clientFrameDispatcher;
       _peerStore = peerStore;
       _deviceStore = deviceStore;
+      _satelliteStore = satelliteStore;
       _linkManager = linkManager;
       _linkEventSubscription = linkEvents;
       _taskEngine = taskEngine;
@@ -1042,6 +1146,7 @@ class HubDaemon {
       _clientFrameDispatcher = null;
       _peerStore = null;
       _deviceStore = null;
+      _satelliteStore = null;
       _linkManager = null;
       _taskEngine = null;
       _runEngine = null;
@@ -1178,6 +1283,7 @@ class HubDaemon {
     _clientFrameDispatcher = null;
     _peerStore = null;
     _deviceStore = null;
+    _satelliteStore = null;
     _linkManager = null;
     _taskEngine = null;
     _identityKeys = null;
@@ -1363,6 +1469,16 @@ class HubDaemon {
         return _guardTask(() => _cmdPeersList(invoke.args));
       case 'hub.peers.pair':
         return _guardTask(() => _cmdPeersPair(invoke.args));
+      case 'hub.satellites.list':
+        return _guardTask(() => _cmdSatellitesList(invoke.args));
+      case 'hub.satellites.create':
+        return _guardTask(() => _cmdSatellitesCreate(invoke.args));
+      case 'hub.satellites.update':
+        return _guardTask(() => _cmdSatellitesUpdate(invoke.args));
+      case 'hub.satellites.rotate':
+        return _guardTask(() => _cmdSatellitesRotate(invoke.args));
+      case 'hub.satellites.restore':
+        return _guardTask(() => _cmdSatellitesRestore(invoke.args));
       case 'hub.link.status':
         return _cmdLinkStatus();
       case 'task.list':
@@ -1419,6 +1535,10 @@ class HubDaemon {
         asyncHandler = () => _cmdPeersRevoke(invoke.args);
       case 'hub.peers.remove':
         asyncHandler = () => _cmdPeersRemove(invoke.args);
+      case 'hub.satellites.revoke':
+        asyncHandler = () => _cmdSatellitesRevoke(invoke.args);
+      case 'hub.satellites.remove':
+        asyncHandler = () => _cmdSatellitesRemove(invoke.args);
       case 'task.submit':
         asyncHandler = () => _cmdTaskSubmit(invoke.args);
       case 'task.approve':
@@ -1991,6 +2111,237 @@ class HubDaemon {
       await _linkManager?.removePeer(peerId);
     }
     return <String, dynamic>{'removed': removed};
+  }
+
+  HubSatelliteStore _requireSatelliteStore() {
+    final store = _satelliteStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    return store;
+  }
+
+  Map<String, dynamic> _cmdSatellitesList(Map<String, dynamic> args) {
+    final store = _requireSatelliteStore();
+    final includeRevoked = _bool(args, 'includeRevoked');
+    final peers = _peerStore;
+    final devices = _deviceStore;
+    final links = _linkManager;
+    final rows = <Map<String, dynamic>>[];
+    for (final satellite in store.list()) {
+      final deviceId = (satellite.deviceId ?? '').trim();
+      final peer = deviceId.isEmpty ? null : peers?.find(deviceId);
+      final revoked = peer?.revoked ?? false;
+      if (revoked && !includeRevoked) {
+        continue;
+      }
+      final online =
+          deviceId.isNotEmpty && (links?.isOnline(deviceId) ?? false);
+      final transports = deviceId.isEmpty
+          ? const <HubLinkTransport>[]
+          : (links?.transportsFor(deviceId) ?? const <HubLinkTransport>[]);
+      final device = deviceId.isEmpty
+          ? null
+          : devices?.findByTerminalId(deviceId);
+      final String state;
+      if (revoked) {
+        state = 'revoked';
+      } else if (deviceId.isEmpty) {
+        state = satellite.joinUsedAt == null
+            ? 'pending_install'
+            : 'pending_join';
+      } else {
+        state = online ? 'online' : 'offline';
+      }
+      rows.add(<String, dynamic>{
+        ...satellite.toJson(),
+        'name': device?.name ?? peer?.name ?? satellite.label,
+        'version': device?.version ?? '',
+        'state': state,
+        'online': online,
+        'revoked': revoked,
+        'transports': <String>[for (final t in transports) t.name],
+        'pairedAt': peer?.pairedAtMs,
+        'lastSeenAt': peer?.lastSeenAtMs,
+      });
+    }
+    return <String, dynamic>{'satellites': rows};
+  }
+
+  Map<String, dynamic> _cmdSatellitesCreate(Map<String, dynamic> args) {
+    final store = _requireSatelliteStore();
+    final label = _str(args, 'label');
+    final platform = _str(args, 'platform');
+    if (label.isEmpty || platform.isEmpty) {
+      throw const HubControlException(
+        'invalid_args',
+        '新增分身需要 label / platform',
+      );
+    }
+    final approvalMode = _str(args, 'approvalMode');
+    final created = store.create(
+      label: label,
+      platform: platform,
+      arch: _str(args, 'arch'),
+      approvalMode: approvalMode.isEmpty ? 'confirm' : approvalMode,
+      allowWriteAuto: _bool(args, 'allowWriteAuto'),
+      allowMediumAuto: _bool(args, 'allowMediumAuto'),
+    );
+    return <String, dynamic>{
+      'satellite': created.satellite.toJson(),
+      'joinCode': created.joinCode,
+      'joinExpiresAt': created.satellite.joinExpiresAt,
+    };
+  }
+
+  Map<String, dynamic> _cmdSatellitesUpdate(Map<String, dynamic> args) {
+    final store = _requireSatelliteStore();
+    final id = _str(args, 'id');
+    if (id.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少分身 id');
+    }
+    final updated = store.update(
+      id: id,
+      label: args.containsKey('label') ? _str(args, 'label') : null,
+      platform: args.containsKey('platform') ? _str(args, 'platform') : null,
+      arch: args.containsKey('arch') ? _str(args, 'arch') : null,
+      approvalMode: args.containsKey('approvalMode')
+          ? _str(args, 'approvalMode')
+          : null,
+      allowWriteAuto: args.containsKey('allowWriteAuto')
+          ? _bool(args, 'allowWriteAuto')
+          : null,
+      allowMediumAuto: args.containsKey('allowMediumAuto')
+          ? _bool(args, 'allowMediumAuto')
+          : null,
+    );
+    if (updated == null) {
+      throw HubControlException('not_found', '分身不存在：$id', statusCode: 404);
+    }
+    _syncDevicePolicy(updated);
+    return <String, dynamic>{'satellite': updated.toJson()};
+  }
+
+  Map<String, dynamic> _cmdSatellitesRotate(Map<String, dynamic> args) {
+    final store = _requireSatelliteStore();
+    final id = _str(args, 'id');
+    if (id.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少分身 id');
+    }
+    final rotated = store.rotateJoinCode(id);
+    if (rotated == null) {
+      throw HubControlException('not_found', '分身不存在：$id', statusCode: 404);
+    }
+    return <String, dynamic>{
+      'satellite': rotated.satellite.toJson(),
+      'joinCode': rotated.joinCode,
+      'joinExpiresAt': rotated.satellite.joinExpiresAt,
+    };
+  }
+
+  Map<String, dynamic> _cmdSatellitesRestore(Map<String, dynamic> args) {
+    final store = _requireSatelliteStore();
+    final id = _str(args, 'id');
+    if (id.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少分身 id');
+    }
+    final satellite = store.findById(id);
+    if (satellite == null) {
+      throw HubControlException('not_found', '分身不存在：$id', statusCode: 404);
+    }
+    final deviceId = (satellite.deviceId ?? '').trim();
+    final restored = deviceId.isEmpty
+        ? false
+        : (_peerStore?.restore(deviceId) ?? false);
+    return <String, dynamic>{
+      'restored': restored,
+      'satellite': satellite.toJson(),
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdSatellitesRevoke(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireSatelliteStore();
+    final id = _str(args, 'id');
+    if (id.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少分身 id');
+    }
+    final satellite = store.findById(id);
+    if (satellite == null) {
+      throw HubControlException('not_found', '分身不存在：$id', statusCode: 404);
+    }
+    final deviceId = (satellite.deviceId ?? '').trim();
+    final revoked = deviceId.isEmpty
+        ? false
+        : (_peerStore?.revoke(deviceId) ?? false);
+    if (revoked && deviceId.isNotEmpty) {
+      await _linkManager?.removePeer(deviceId);
+    }
+    return <String, dynamic>{'revoked': revoked, 'id': satellite.id};
+  }
+
+  Future<Map<String, dynamic>> _cmdSatellitesRemove(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireSatelliteStore();
+    final id = _str(args, 'id');
+    if (id.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少分身 id');
+    }
+    final satellite = store.findById(id);
+    if (satellite == null) {
+      throw HubControlException('not_found', '分身不存在：$id', statusCode: 404);
+    }
+    final deviceId = (satellite.deviceId ?? '').trim();
+    final removed = store.remove(id);
+    if (deviceId.isNotEmpty) {
+      final peerStore = _peerStore;
+      if (peerStore != null) {
+        peerStore.remove(deviceId);
+      }
+      final deviceStore = _deviceStore;
+      final device = deviceStore?.findByTerminalId(deviceId);
+      if (device != null) {
+        deviceStore?.removeDevice(device.botId);
+      }
+      await _linkManager?.removePeer(deviceId);
+    }
+    return <String, dynamic>{'removed': removed};
+  }
+
+  void _syncDevicePolicy(HubSatellite satellite) {
+    final deviceId = (satellite.deviceId ?? '').trim();
+    if (deviceId.isEmpty) {
+      return;
+    }
+    final deviceStore = _deviceStore;
+    final device = deviceStore?.findByTerminalId(deviceId);
+    if (deviceStore == null || device == null) {
+      return;
+    }
+    deviceStore.upsertDevice(
+      botId: device.botId,
+      terminalId: device.terminalId,
+      name: device.name,
+      slotId: device.slotId.isEmpty ? satellite.id : device.slotId,
+      platform: device.platform,
+      kind: device.kind,
+      version: device.version,
+      capabilities: device.capabilities,
+      writeCapabilities: device.writeCapabilities,
+      capabilitySpecs: device.capabilitySpecs,
+      apps: device.apps,
+      approvalMode: satellite.approvalMode,
+      allowWriteAuto: satellite.allowWriteAuto,
+      allowMediumAuto: satellite.allowMediumAuto,
+      runtimePolicy: device.runtimePolicy,
+      dialogDefaultEngine: device.dialogDefaultEngine,
+    );
   }
 
   HubPairingService _requirePairingService() {

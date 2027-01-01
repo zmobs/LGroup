@@ -368,6 +368,7 @@ class HubRelayClientDialer {
     required this.hubId,
     required this.hubPublicKey,
     required this.deviceId,
+    this.join,
     this.headers = const <String, dynamic>{},
     this.connectTimeout = const Duration(seconds: 8),
     this.handshakeTimeout = const Duration(seconds: 10),
@@ -381,6 +382,9 @@ class HubRelayClientDialer {
   final String hubId;
   final String hubPublicKey;
   final String deviceId;
+
+  /// 首次加入 Hub 时随 peer hello 发出的一次性 join 字段。
+  final Map<String, dynamic>? join;
   final int? lastSeenEpoch;
   final Map<String, dynamic> headers;
   final Duration connectTimeout;
@@ -424,6 +428,7 @@ class HubRelayClientDialer {
         transport: HubLinkTransport.relay,
         purpose: purpose,
         profile: profile,
+        join: join,
         lastSeenEpoch: lastSeenEpoch,
         clock: _clock,
         random: _random,

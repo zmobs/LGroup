@@ -18,7 +18,7 @@ class HubMigration {
 }
 
 /// 目标 schema 版本（= 最后一个迁移的版本号）。
-const int kHubSchemaVersion = 4;
+const int kHubSchemaVersion = 5;
 
 /// 全部迁移，按版本号升序。
 const List<HubMigration> kHubMigrations = <HubMigration>[
@@ -419,6 +419,31 @@ const List<HubMigration> kHubMigrations = <HubMigration>[
       ''',
       'CREATE INDEX idx_task_input_deliveries_status '
           'ON task_input_deliveries(status, peer_id, created_at)',
+    ],
+  ),
+  HubMigration(
+    version: 5,
+    description: 'P7 分身/设备统一：hub_satellites 作为 Hub 本地的分身唯一记录',
+    statements: <String>[
+      '''
+      CREATE TABLE hub_satellites (
+        id                TEXT PRIMARY KEY,
+        label             TEXT NOT NULL,
+        platform          TEXT NOT NULL,
+        arch              TEXT NOT NULL DEFAULT '',
+        device_id         TEXT UNIQUE,
+        join_code_hash    TEXT,
+        join_expires_at   INTEGER,
+        join_used_at      INTEGER,
+        approval_mode     TEXT NOT NULL DEFAULT 'confirm',
+        allow_write_auto  INTEGER NOT NULL DEFAULT 0,
+        allow_medium_auto INTEGER NOT NULL DEFAULT 0,
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      )
+      ''',
+      'CREATE INDEX idx_hub_satellites_device ON hub_satellites(device_id)',
+      'CREATE INDEX idx_hub_satellites_join ON hub_satellites(join_code_hash)',
     ],
   ),
 ];
