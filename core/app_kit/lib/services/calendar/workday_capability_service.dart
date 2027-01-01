@@ -159,7 +159,10 @@ final class WorkdayCapabilityService extends ChangeNotifier {
     final provider = await providerFor(calendarId);
     if (provider == null) {
       _refreshing.remove(calendarId);
-      return _snapshots[calendarId];
+      if (_snapshots.remove(calendarId) != null) {
+        notifyListeners();
+      }
+      return null;
     }
     try {
       final result = await _registry.invoke(

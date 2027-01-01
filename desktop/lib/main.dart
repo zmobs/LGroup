@@ -87,6 +87,7 @@ import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
@@ -671,6 +672,15 @@ Future<void> _bootstrap(List<String> args) async {
   // 工作日业务能力由插件提供；插件未安装/不可用时 cn-workday 回落到宿主内置数据。
   final workdayCapability = WorkdayCapabilityService.instance;
   await workdayCapability.refresh(WorkdayCapabilityService.defaultCalendarId);
+  // 安装/卸载/启用/禁用提供者插件后重新解析工作日能力（不可用时回落内置数据）。
+  PluginCatalogService.instance.addListener(() {
+    unawaited(
+      workdayCapability.refresh(
+        WorkdayCapabilityService.defaultCalendarId,
+        force: true,
+      ),
+    );
+  });
   const workdayPluginPointId = 'com.dobuilder.workday_cn.workday';
   WorkdayCalendar currentWorkdayCalendar() =>
       workdayCapability.calendarFor(

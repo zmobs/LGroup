@@ -116,17 +116,15 @@ class PluginVisionPointBridge {
           '插件 ${hostEntry.manifest.id} 的依赖观测点尚未注册：${missingDeps.join('、')}',
         );
       }
-      vision.registerPoint(
-        point,
-        PluginVisionPointExecutor(
-          pluginId: hostEntry.manifest.id,
-          dispatcherFactory: () => pluginDispatcherForEntry(
-            entry: hostEntry,
-            dataDirectory: dataDirectory,
-          ),
+      final executor = PluginVisionPointExecutor(
+        pluginId: hostEntry.manifest.id,
+        dispatcherFactory: () => pluginDispatcherForEntry(
+          entry: hostEntry,
+          dataDirectory: dataDirectory,
         ),
-        alwaysOn: false,
       );
+      vision.registerPoint(point, executor, alwaysOn: false);
+      vision.registerPointData(entry.key, () => executor.data);
       _registeredIds.add(entry.key);
     }
   }
@@ -254,6 +252,10 @@ final class PluginVisionPointExecutor implements ObservationExecutor {
   final PluginActionDispatcher Function() dispatcherFactory;
 
   PluginActionDispatcher? _dispatcher;
+  Map<String, Object?>? _data;
+
+  /// 最近一次采集返回的结构化附加数据（`state.data`），供依赖方读取。
+  Map<String, Object?> get data => _data ?? const <String, Object?>{};
 
   PluginActionDispatcher get _dispatch {
     return _dispatcher ??= dispatcherFactory();
@@ -300,6 +302,13 @@ final class PluginVisionPointExecutor implements ObservationExecutor {
           freshness: Freshness.error,
           error: result.message ?? result.code ?? '采集动作执行失败',
         );
+      }
+      final rawData = result.state['data'];
+      if (rawData is Map) {
+        _data = <String, Object?>{
+          for (final entry in rawData.entries)
+            if (entry.key is String) entry.key as String: entry.value,
+        };
       }
       return _snapshotFromState(point, startedAt, result.state);
     } on TimeoutException {
