@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
+import '../models/vault_folder.dart';
 import '../services/vault/vault_folder_service.dart';
 import 'vault_name_dialog.dart';
 
@@ -13,8 +14,8 @@ import 'vault_name_dialog.dart';
 /// 「起名」这一步是刻意加的：显示名是给人看的别名，与它托管的目录没有必然
 /// 关系，用户可以起一个与目录名完全不同的名字。目录名只是默认建议值。
 ///
-/// 返回是否导入成功。失败时已在界面上给出提示，这里只把结果带回给调用方。
-Future<bool> pickAndImportVaultFolder(
+/// 导入成功返回新建的文件夹凭据，取消或失败返回 null（失败时已在界面上提示）。
+Future<VaultFolder?> pickAndImportVaultFolder(
   BuildContext context,
   VaultFolderService service,
 ) async {
@@ -33,10 +34,10 @@ Future<bool> pickAndImportVaultFolder(
     if (context.mounted) {
       context.showAppError('打开目录选择器失败：$error');
     }
-    return false;
+    return null;
   }
   if (!context.mounted || picked == null || picked.trim().isEmpty) {
-    return false;
+    return null;
   }
 
   final suggested = _suggestedName(picked);
@@ -48,16 +49,16 @@ Future<bool> pickAndImportVaultFolder(
     confirmLabel: '导入',
   );
   if (!context.mounted || name == null) {
-    return false;
+    return null;
   }
   final trimmed = name.trim();
 
   try {
-    await service.importDirectory(picked, name: trimmed);
+    final folder = await service.importDirectory(picked, name: trimmed);
     if (context.mounted) {
       context.showAppMessage('已导入文件夹凭据（保持加密，需要时再进入明文阶段）');
     }
-    return true;
+    return folder;
   } catch (error, stackTrace) {
     AppLogger.instance.error(
       'Vault',
@@ -68,7 +69,7 @@ Future<bool> pickAndImportVaultFolder(
     if (context.mounted) {
       context.showAppError('导入文件夹凭据失败：$error');
     }
-    return false;
+    return null;
   }
 }
 

@@ -1,5 +1,12 @@
 import 'dart:convert';
 
+/// 自定义选项的类型。
+///
+/// [standard] 是普通 key-value 文本项（含 `secret` 密钥项）；[folder] 是
+/// 「挂载文件夹凭据」的引用项：`value` 存文件夹 id，实际密文在 `vault_folders/`
+/// 独立保存，不把目录内容塞进选项。
+enum PasswordOptionType { standard, folder }
+
 /// 密码凭据的一条自定义选项（key-value）。
 ///
 /// `key` / `value` 由用户自由填写，默认只在本地保管。密码永远不进这张表。
@@ -10,13 +17,28 @@ import 'dart:convert';
 ///
 /// [secret] 为 true 表示「密钥项」：值是多行长文本（PEM 私钥、证书、长令牌），
 /// 编辑时默认收起；即使开启 [cliReadable]，也只能由 5 分钟的 secret keypass 读取。
+///
+/// [type] 为 [PasswordOptionType.folder] 时是一条文件夹凭据引用：`key` 固定为
+/// [folderKey]、[value] 是 `VaultFolder.id`；`secret` / `cliReadable` 恒为 false。
+/// 一条密码凭据（账号）最多挂载一个文件夹凭据。
 class PasswordOption {
   const PasswordOption({
     required this.key,
     required this.value,
     this.secret = false,
     this.cliReadable = false,
+    this.type = PasswordOptionType.standard,
   });
+
+  /// 构造一条挂载文件夹凭据的选项，值为 `folderId`。
+  factory PasswordOption.folder(String folderId) => PasswordOption(
+    key: folderKey,
+    value: folderId.trim(),
+    type: PasswordOptionType.folder,
+  );
+
+  /// 文件夹选项固定的 key。
+  static const String folderKey = 'folder';
 
   final String key;
   final String value;
@@ -27,20 +49,31 @@ class PasswordOption {
   /// 是否允许本机 CLI 读取。默认 false；只写 true，保持旧 JSON 不变。
   final bool cliReadable;
 
+  /// 选项类型；普通选项与旧 JSON 完全一致（不写 `type`）。
+  final PasswordOptionType type;
+
+  bool get isFolder => type == PasswordOptionType.folder;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'key': key,
     'value': value,
     // 只有密钥项才写这个键，普通选项的 JSON 与旧版完全一致。
     if (secret) 'secret': true,
     if (cliReadable) 'cliReadable': true,
+    if (isFolder) 'type': 'folder',
   };
 
   factory PasswordOption.fromJson(Map<String, Object?> json) {
+    final type = json['type'] == 'folder'
+        ? PasswordOptionType.folder
+        : PasswordOptionType.standard;
     return PasswordOption(
       key: json['key'] as String? ?? '',
       value: json['value'] as String? ?? '',
-      secret: json['secret'] == true,
-      cliReadable: json['cliReadable'] == true,
+      secret: type == PasswordOptionType.standard && json['secret'] == true,
+      cliReadable:
+          type == PasswordOptionType.standard && json['cliReadable'] == true,
+      type: type,
     );
   }
 }
@@ -159,6 +192,18 @@ class PasswordEntry {
 
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// 该账号挂载的文件夹凭据 id；未挂载时为 null。
+  String? get folderId {
+    for (final option in options) {
+      if (option.isFolder && option.value.trim().isNotEmpty) {
+        return option.value.trim();
+      }
+    }
+    return null;
+  }
+
+  bool get hasFolder => folderId != null;
 
   factory PasswordEntry.fromMap(Map<String, Object?> map) {
     return PasswordEntry(

@@ -21,7 +21,6 @@ import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
 import 'package:lgroup_app_kit/widgets/backup_provider_form_dialog.dart';
-import 'package:lgroup_app_kit/widgets/vault_folder_section.dart';
 import 'package:lgroup_app_kit/widgets/vault_plugin_section.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 
@@ -731,29 +730,6 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
                   color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
                 ),
               ),
-              const SizedBox(height: 18),
-              Divider(color: scheme.outlineVariant.withValues(alpha: 0.45)),
-              const SizedBox(height: 14),
-              if (widget.vaultFolderService != null)
-                VaultFolderSection(service: widget.vaultFolderService!)
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _SectionLabel(
-                      label: vaultBasisDescriptor(VaultBasisKind.folder).title,
-                      scheme: scheme,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '请先解锁保险箱。',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.body,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
               const SizedBox(height: 18),
               Divider(color: scheme.outlineVariant.withValues(alpha: 0.45)),
               const SizedBox(height: 14),

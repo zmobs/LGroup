@@ -9,40 +9,23 @@ import '../models/vault_basis.dart';
 import '../models/vault_folder.dart';
 import '../services/vault/vault_folder_service.dart';
 import 'empty_state.dart';
-import 'vault_folder_tile.dart';
+import 'vault_countdown.dart';
 
 /// 保险箱统一列表里的一行。
 ///
-/// 一行 = 一个可点开的凭据容器：文件夹凭据是一整个目录，密码凭据是同一
-/// 服务名下的若干账号。两种依据的存储完全不同，但列表只按「名称 + 副标题
-/// + 类型」渲染，所以抽象落在这一层。
+/// 一行 = 一个可点开的凭据容器：服务分组标题或同一服务名下的若干账号。
+/// 文件夹凭据不再是独立行，而是作为账号上的挂载选项展示在账号行与卡片上。
 sealed class VaultListRow {
   const VaultListRow();
 
-  /// 这行属于哪种依据。用来做类型筛选与类型标签。
+  /// 这行属于哪种依据。
   VaultBasisKind get kind;
 
-  /// 行标题：文件夹是显示名，密码是服务名或分组名。
+  /// 行标题：密码是服务名或分组名。
   String get name;
 
-  /// 排序用的时间：文件夹按导入时间，密码按组内最近一次更新。
+  /// 排序用的时间：密码按组内最近一次更新。
   DateTime get sortTime;
-}
-
-/// 文件夹凭据的一行。
-class VaultFolderRow extends VaultListRow {
-  const VaultFolderRow({required this.folder});
-
-  final VaultFolder folder;
-
-  @override
-  VaultBasisKind get kind => VaultBasisKind.folder;
-
-  @override
-  String get name => folder.name.trim().isEmpty ? folder.id : folder.name;
-
-  @override
-  DateTime get sortTime => folder.createdAt;
 }
 
 /// 密码凭据的一行：同一服务名下的账号归为一组。
@@ -106,14 +89,11 @@ class VaultGroupHeaderRow extends VaultListRow {
   DateTime get sortTime => DateTime.fromMillisecondsSinceEpoch(0);
 }
 
-/// 保险箱的单一混合列表。
+/// 保险箱列表：按「分组 → 服务 → 账号」三级组织。
 ///
-/// 文件夹凭据与密码凭据混在同一个滚动列表里，靠类型图标与副标题里的类型
-/// 名区分；顶部筛选器可以只看其中一种。
-///
-/// 密码凭据按「分组 → 服务 → 账号」三级组织：分组标题行把列表切成若干
-/// 分区，分区内的服务卡片默认收起，**一行两张**并排展示，展开后才列出账号。
-/// 文件夹凭据与分组标题保持通栏一行一个。
+/// 分组标题行把列表切成若干分区，分区内的服务卡片默认收起，**一行两张**
+/// 并排展示，展开后才列出账号。账号挂载的文件夹凭据在账号行与卡片标题
+/// 上显示名称与明文阶段倒计时。
 ///
 /// 行的顺序由调用方组织（页面按分组分区排好后再传入），本组件按传入顺序
 /// 渲染、不再自行排序。
@@ -134,7 +114,7 @@ class VaultMixedList extends StatelessWidget {
 
   final List<VaultListRow> rows;
 
-  /// 渲染文件夹行时用；未解锁时为 null，此时不会有文件夹行。
+  /// 账号行与卡片显示挂载文件夹状态 / 倒计时时用；未解锁时为 null。
   final VaultFolderService? folderService;
 
   final ValueChanged<PasswordEntry> onOpenEntry;
@@ -170,10 +150,6 @@ class VaultMixedList extends StatelessWidget {
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) => switch (blocks[index]) {
         _SingleBlock(:final row) => switch (row) {
-          VaultFolderRow(:final folder) =>
-            folderService == null
-                ? const SizedBox.shrink()
-                : VaultFolderTile(service: folderService!, folder: folder),
           VaultGroupHeaderRow(
             :final groupName,
             :final serviceCount,
@@ -195,6 +171,7 @@ class VaultMixedList extends StatelessWidget {
           services: services,
           onOpen: onOpenEntry,
           onAddAccount: onAddAccount,
+          folderService: folderService,
         ),
       },
     );
@@ -332,11 +309,13 @@ class _ServiceCardGrid extends StatefulWidget {
     required this.services,
     required this.onOpen,
     required this.onAddAccount,
+    this.folderService,
   });
 
   final List<VaultServiceRow> services;
   final ValueChanged<PasswordEntry> onOpen;
   final void Function(String serviceName, String groupName) onAddAccount;
+  final VaultFolderService? folderService;
 
   @override
   State<_ServiceCardGrid> createState() => _ServiceCardGridState();
@@ -381,6 +360,7 @@ class _ServiceCardGridState extends State<_ServiceCardGrid> {
             onToggle: _toggle,
             onOpen: widget.onOpen,
             onAddAccount: widget.onAddAccount,
+            folderService: widget.folderService,
           ),
         ],
       ],
@@ -399,6 +379,7 @@ class _ServiceCardLine extends StatelessWidget {
     required this.onToggle,
     required this.onOpen,
     required this.onAddAccount,
+    this.folderService,
   });
 
   final List<VaultServiceRow> rows;
@@ -406,6 +387,7 @@ class _ServiceCardLine extends StatelessWidget {
   final ValueChanged<VaultServiceRow> onToggle;
   final ValueChanged<PasswordEntry> onOpen;
   final void Function(String serviceName, String groupName) onAddAccount;
+  final VaultFolderService? folderService;
 
   Widget _card(VaultServiceRow row) => _ServiceRowCard(
     key: ValueKey('vault-service-card-${row.groupName}-${row.serviceName}'),
@@ -416,6 +398,7 @@ class _ServiceCardLine extends StatelessWidget {
     onToggle: () => onToggle(row),
     onOpen: onOpen,
     onAddAccount: onAddAccount,
+    folderService: folderService,
   );
 
   @override
@@ -449,6 +432,7 @@ class _ServiceRowCard extends StatelessWidget {
     required this.onToggle,
     required this.onOpen,
     required this.onAddAccount,
+    this.folderService,
   });
 
   final String serviceName;
@@ -458,6 +442,27 @@ class _ServiceRowCard extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<PasswordEntry> onOpen;
   final void Function(String serviceName, String groupName) onAddAccount;
+  final VaultFolderService? folderService;
+
+  /// 账号挂载的文件夹凭据列表，用于卡片标题显示状态与倒计时。
+  List<VaultFolder> _attachedFolders() {
+    final service = folderService;
+    if (service == null) {
+      return const <VaultFolder>[];
+    }
+    final folders = <VaultFolder>[];
+    for (final entry in entries) {
+      final folderId = entry.folderId;
+      if (folderId == null) {
+        continue;
+      }
+      final folder = service.folderById(folderId);
+      if (folder != null) {
+        folders.add(folder);
+      }
+    }
+    return folders;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -465,6 +470,15 @@ class _ServiceRowCard extends StatelessWidget {
     final accent = accentColorFor(serviceName, scheme);
     final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
     final basisTitle = vaultBasisDescriptor(VaultBasisKind.password).title;
+    final attachedFolders = _attachedFolders();
+    DateTime? activeUntil;
+    for (final folder in attachedFolders) {
+      final until = folderService?.plaintextUntilFor(folder.id);
+      if (until != null &&
+          (activeUntil == null || until.isBefore(activeUntil))) {
+        activeUntil = until;
+      }
+    }
 
     return Material(
       color: scheme.surfaceContainerLow,
@@ -513,12 +527,41 @@ class _ServiceRowCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            '$basisTitle · ${entries.length} 个账号',
-                            style: TextStyle(
-                              fontSize: AppTextSizes.small,
-                              color: muted,
-                            ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '$basisTitle · ${entries.length} 个账号',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppTextSizes.small,
+                                    color: muted,
+                                  ),
+                                ),
+                              ),
+                              if (activeUntil != null)
+                                Flexible(
+                                  child: VaultCountdownText(
+                                    expiresAt: activeUntil,
+                                    prefix: ' · 明文剩余 ',
+                                    expiredText: ' · 已到期，正在加密…',
+                                    style: TextStyle(
+                                      fontSize: AppTextSizes.small,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                )
+                              else if (attachedFolders.isNotEmpty)
+                                Text(
+                                  ' · 含文件夹凭据',
+                                  style: TextStyle(
+                                    fontSize: AppTextSizes.small,
+                                    color: muted,
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -559,6 +602,7 @@ class _ServiceRowCard extends StatelessWidget {
                   ),
                 _AccountRow(
                   entry: entries[index],
+                  folderService: folderService,
                   onTap: () => onOpen(entries[index]),
                 ),
               ],
@@ -604,16 +648,31 @@ String accountSecondaryOf(PasswordEntry entry) {
 }
 
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.entry, required this.onTap});
+  const _AccountRow({
+    required this.entry,
+    required this.onTap,
+    this.folderService,
+  });
 
   final PasswordEntry entry;
   final VoidCallback onTap;
+  final VaultFolderService? folderService;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
     final identifier = accountIdentifierOf(entry);
+    final folderId = entry.folderId;
+    final folder = folderId == null
+        ? null
+        : folderService?.folderById(folderId);
+    final plaintextUntil = folder == null
+        ? null
+        : folderService?.plaintextUntilFor(folder.id);
+    final folderName = folder == null
+        ? ''
+        : (folder.name.trim().isEmpty ? folder.id : folder.name);
 
     return InkWell(
       onTap: onTap,
@@ -649,6 +708,50 @@ class _AccountRow extends StatelessWidget {
                       color: muted,
                     ),
                   ),
+                  if (folderId != null) ...[
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.folder_copy_outlined,
+                          size: 14,
+                          color: muted,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            folder == null ? '文件夹凭据已移除' : folderName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              color: muted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        if (folder != null && plaintextUntil != null)
+                          VaultCountdownText(
+                            expiresAt: plaintextUntil,
+                            prefix: '明文剩余 ',
+                            expiredText: '已到期，正在加密…',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.primary,
+                            ),
+                          )
+                        else if (folder != null)
+                          Text(
+                            '已加密',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              color: muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

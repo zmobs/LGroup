@@ -623,6 +623,7 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
             'phone': <String, Object?>{'type': 'string'},
             'website': <String, Object?>{'type': 'string'},
             'group': <String, Object?>{'type': 'string'},
+            'folderId': <String, Object?>{'type': 'string'},
           },
           'required': <String>['title'],
           'additionalProperties': false,
@@ -635,8 +636,16 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
       ),
       handler: (context) async {
         final title = context.stringArg('title')?.trim() ?? '';
+        final folderId = context.stringArg('folderId')?.trim() ?? '';
+        if (folderId.isNotEmpty && folders().folderById(folderId) == null) {
+          throw CtlException(CtlErrorCodes.notFound, '文件夹凭据不存在：$folderId');
+        }
         if (context.dryRun) {
-          return <String, Object?>{'dryRun': true, 'title': title};
+          return <String, Object?>{
+            'dryRun': true,
+            'title': title,
+            if (folderId.isNotEmpty) 'folderId': folderId,
+          };
         }
         final now = DateTime.now();
         final entry = PasswordEntry(
@@ -649,7 +658,9 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
           email: context.stringArg('email') ?? '',
           website: context.stringArg('website') ?? '',
           group: context.stringArg('group') ?? '',
-          options: const <PasswordOption>[],
+          options: <PasswordOption>[
+            if (folderId.isNotEmpty) PasswordOption.folder(folderId),
+          ],
           ownerPlugin: '',
           createdAt: now,
           updatedAt: now,
@@ -754,6 +765,13 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
         final existing = await passwords().findById(id);
         if (existing == null) {
           throw CtlException(CtlErrorCodes.notFound, '凭据不存在：$id');
+        }
+        if (existing.hasFolder) {
+          throw CtlException(
+            CtlErrorCodes.conflict,
+            '该凭据挂载了文件夹凭据，请先移除文件夹凭据才能删除凭据',
+            hint: '先执行 vault.folders.remove ${existing.folderId}',
+          );
         }
         if (context.dryRun) {
           return <String, Object?>{

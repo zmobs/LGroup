@@ -25,6 +25,7 @@ import 'package:lgroup_app_kit/data/diary_pages_migration.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
 import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
@@ -861,6 +862,17 @@ class _LGroupAppState extends State<LGroupApp> {
         );
       }
 
+      try {
+        await adoptOrphanVaultFolders(passwordRepository, vaultFolderService);
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'VaultFolder',
+          '收编未挂载文件夹凭据失败，继续解锁其他功能',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+
       final session = VaultSession(
         database: database,
         passwordRepository: passwordRepository,
@@ -1145,5 +1157,41 @@ class _LGroupAppState extends State<LGroupApp> {
         ),
       ),
     );
+  }
+}
+
+/// 把尚未被任何账号引用的文件夹凭据收编成一条密码凭据（挂载为 folder 选项）。
+///
+/// 合并后不再有独立文件夹凭据行；解锁时幂等补齐：已有账号引用该文件夹则跳过，
+/// 旧版本遗留的独立文件夹会自动变成一条挂载它的账号凭据，数据不会丢。
+Future<void> adoptOrphanVaultFolders(
+  PasswordRepository repository,
+  VaultFolderService folderService,
+) async {
+  final entries = await repository.list();
+  final attached = <String>{
+    for (final entry in entries)
+      if (entry.folderId != null) entry.folderId!,
+  };
+  for (final folder in folderService.folders) {
+    if (attached.contains(folder.id)) {
+      continue;
+    }
+    final name = folder.name.trim();
+    final title = name.isEmpty ? '文件夹凭据' : name;
+    final now = DateTime.now();
+    final entry = PasswordEntry(
+      id: null,
+      title: title,
+      username: '',
+      password: '',
+      notes: '',
+      options: <PasswordOption>[PasswordOption.folder(folder.id)],
+      createdAt: folder.createdAt,
+      updatedAt: now,
+    );
+    await repository.insert(entry);
+    attached.add(folder.id);
+    AppLogger.instance.info('VaultFolder', '已将未挂载的文件夹凭据收编到账号凭据：${folder.id}');
   }
 }

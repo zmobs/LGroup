@@ -105,15 +105,19 @@
 & lgctl vault items show <id> --grant-file "<令牌文件>"
 & lgctl vault items show <id> --reveal --yes --grant-file "<令牌文件>"
 
-# 新增
-& lgctl vault items add --title 示例 --username user --password pass --website https://example.com --group 我的分组 --yes --grant-file "<令牌文件>"
+# 新增（可选 --folderId 把文件夹凭据挂到该账号上）
+& lgctl vault items add --title 示例 --username user --password pass --website https://example.com --group 我的分组 --folderId <folderId> --yes --grant-file "<令牌文件>"
 
 # 修改（未提供的字段保持不变）
 & lgctl vault items update <id> --password newpass --yes --grant-file "<令牌文件>"
 
-# 删除（高危，需 --yes --force）
+# 删除（高危，需 --yes --force；账号挂载了文件夹凭据时需先移除文件夹）
 & lgctl vault items delete <id> --yes --force --grant-file "<令牌文件>"
 ```
+
+> 文件夹凭据在界面上不再有独立条目，而是账号凭据的自定义选项（`type: folder`）；上面的
+> `vault folders *` 仍是底层存储管理命令，`vault folders create/import` 建出的文件夹可在
+> `vault items add --folderId ...` 时挂到账号上，或下次解锁时自动收编为一条账号凭据。
 
 ## 4. 错误码与退出码
 

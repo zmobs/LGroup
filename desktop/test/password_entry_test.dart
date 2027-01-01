@@ -84,6 +84,41 @@ void main() {
     expect(plain, isNot(contains('cliReadable')));
   });
 
+  test('文件夹挂载作为 folder 类型选项持久化，残留字段不生效', () {
+    final option = PasswordOption.folder('vf_123');
+    expect(option.isFolder, isTrue);
+    expect(option.key, PasswordOption.folderKey);
+    expect(option.value, 'vf_123');
+    expect(option.toJson()['type'], 'folder');
+    expect(option.toJson(), isNot(contains('secret')));
+    expect(option.toJson(), isNot(contains('cliReadable')));
+
+    final parsed = PasswordOption.fromJson(<String, Object?>{
+      'key': 'folder',
+      'value': 'vf_123',
+      'type': 'folder',
+      'secret': true,
+      'cliReadable': true,
+    });
+    expect(parsed.isFolder, isTrue);
+    expect(parsed.secret, isFalse);
+    expect(parsed.cliReadable, isFalse);
+
+    final entry = PasswordEntry(
+      title: '生产服务器',
+      username: 'root',
+      password: '',
+      notes: '',
+      options: [PasswordOption.folder('vf_123')],
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    );
+    final restored = PasswordEntry.fromMap(entry.toMap());
+    expect(restored.folderId, 'vf_123');
+    expect(restored.hasFolder, isTrue);
+    expect(restored.options.single.type, PasswordOptionType.folder);
+  });
+
   test('密钥文本规范化：CRLF 统一成 LF、去掉 BOM 与首尾空白', () {
     expect(normalizeSecretText('a\r\nb\rc'), 'a\nb\nc');
     expect(

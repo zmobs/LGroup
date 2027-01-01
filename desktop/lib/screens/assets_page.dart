@@ -9,38 +9,12 @@ import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
-import 'package:lgroup_app_kit/models/vault_basis.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
-import 'package:lgroup_app_kit/widgets/vault_folder_import.dart';
 import 'package:lgroup_app_kit/widgets/vault_mixed_list.dart';
 import 'package:lgroup_app_kit/widgets/vault_name_dialog.dart';
 
 import 'asset_detail_view.dart';
-
-/// 保险箱页的列表筛选。
-///
-/// 顶部筛选器用「全部 / 文件夹凭据 / 密码凭据」三档，与
-/// [vaultBasisCatalog] 的登记顺序一致。
-enum VaultListFilter {
-  all,
-  folder,
-  password;
-
-  VaultBasisKind? get kind => switch (this) {
-    VaultListFilter.all => null,
-    VaultListFilter.folder => VaultBasisKind.folder,
-    VaultListFilter.password => VaultBasisKind.password,
-  };
-
-  String get label => switch (this) {
-    VaultListFilter.all => '全部',
-    VaultListFilter.folder => vaultBasisDescriptor(VaultBasisKind.folder).title,
-    VaultListFilter.password => vaultBasisDescriptor(
-      VaultBasisKind.password,
-    ).title,
-  };
-}
 
 class AssetsPage extends StatefulWidget {
   const AssetsPage({
@@ -67,7 +41,6 @@ class _AssetsPageState extends State<AssetsPage> {
   List<String> _groups = const [];
   bool _loading = true;
   String _query = '';
-  VaultListFilter _filter = VaultListFilter.all;
   PasswordEntry? _selectedEntry;
   bool _creating = false;
   String? _presetServiceName;
@@ -175,42 +148,27 @@ class _AssetsPageState extends State<AssetsPage> {
 
   void _showMessage(String message) => context.showAppMessage(message);
 
-  /// 把两类依据汇成一个列表：文件夹凭据按名称搜，密码凭据按账号字段搜。
+  /// 把密码凭据按「分组标题 → 组内服务」分区排布，组件按传入顺序渲染。
   ///
-  /// 密码条目由仓库在数据库里过滤（标题 / 分组 / 账号 / 手机号 / 邮箱 /
-  /// 网站 / 备注 / 选项），文件夹凭据的名称只在密文里，服务层按名称过滤后
-  /// 返回。列表行顺序在本方法里组织好：文件夹在前，密码凭据按
-  /// 「分组标题 → 组内服务」分区排布，组件按传入顺序渲染。
+  /// 文件夹凭据不再作为独立行，而是挂在账号凭据上随账号一起展示与搜索。
   List<VaultListRow> _buildRows() {
     final rows = <VaultListRow>[];
-    final service = _folderService;
-
-    if (service != null && _filter != VaultListFilter.password) {
-      final folders = [...service.searchFolders(_query)]
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      for (final folder in folders) {
-        rows.add(VaultFolderRow(folder: folder));
-      }
-    }
-
-    if (_filter != VaultListFilter.folder) {
-      for (final section in _sectionEntries(_entries, _groups)) {
+    for (final section in _sectionEntries(_entries, _groups)) {
+      rows.add(
+        VaultGroupHeaderRow(
+          groupName: section.groupName,
+          serviceCount: section.services.length,
+          ungrouped: section.isUngrouped,
+        ),
+      );
+      for (final group in section.services) {
         rows.add(
-          VaultGroupHeaderRow(
+          VaultServiceRow(
+            serviceName: group.name,
+            entries: group.entries,
             groupName: section.groupName,
-            serviceCount: section.services.length,
-            ungrouped: section.isUngrouped,
           ),
         );
-        for (final group in section.services) {
-          rows.add(
-            VaultServiceRow(
-              serviceName: group.name,
-              entries: group.entries,
-              groupName: section.groupName,
-            ),
-          );
-        }
       }
     }
     return rows;
@@ -339,6 +297,7 @@ class _AssetsPageState extends State<AssetsPage> {
         initialTitle: _presetServiceName,
         initialGroup: _presetGroupName,
         availableGroups: _availableGroups,
+        vaultFolderService: _folderService,
         onBack: _closeDetail,
         onFinished: _closeDetail,
         onChanged: widget.onChanged,
@@ -354,10 +313,7 @@ class _AssetsPageState extends State<AssetsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PageHeader(
-            title: '保险箱',
-            subtitle: '本地加密保管${vaultBasisTitleSummary()}',
-          ),
+          PageHeader(title: '保险箱', subtitle: '本地加密保管凭据（账号可挂载文件夹）'),
           const SizedBox(height: 18),
           _buildToolbar(scheme),
           const SizedBox(height: 12),
@@ -435,76 +391,18 @@ class _AssetsPageState extends State<AssetsPage> {
             ),
           ),
         ),
-        _buildFilterChips(scheme),
-        if (_filter != VaultListFilter.folder)
-          OutlinedButton.icon(
-            onPressed: () => unawaited(_createGroup()),
-            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-            label: const Text('新建分组'),
-          ),
-        _buildNewButton(scheme),
-      ],
-    );
-  }
-
-  /// 类型筛选器。文件夹与密码两种依据用图标区分，标题取自
-  /// [vaultBasisCatalog]，界面上只有一处称呼来源。
-  Widget _buildFilterChips(ColorScheme scheme) {
-    return Wrap(
-      spacing: 8,
-      children: [
-        for (final filter in VaultListFilter.values)
-          ChoiceChip(
-            selected: _filter == filter,
-            onSelected: (_) => setState(() => _filter = filter),
-            avatar: filter.kind == null
-                ? null
-                : Icon(
-                    vaultBasisDescriptor(filter.kind!).icon,
-                    size: 16,
-                    color: _filter == filter
-                        ? scheme.onSecondaryContainer
-                        : scheme.onSurfaceVariant,
-                  ),
-            label: Text(filter.label),
-          ),
-      ],
-    );
-  }
-
-  /// 新建入口：密码凭据走表单，文件夹凭据走目录选择，两种都从这里进。
-  Widget _buildNewButton(ColorScheme scheme) {
-    return MenuAnchor(
-      builder: (context, controller, child) => FilledButton.icon(
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
-        icon: const Icon(Icons.add_rounded, size: 18),
-        label: const Text('新建凭据'),
-      ),
-      menuChildren: [
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.key_outlined, size: 18),
+        OutlinedButton.icon(
+          onPressed: () => unawaited(_createGroup()),
+          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+          label: const Text('新建分组'),
+        ),
+        FilledButton.icon(
           onPressed: () => _openNewEntry(),
-          child: Text(
-            '新建${vaultBasisDescriptor(VaultBasisKind.password).title}',
-          ),
-        ),
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.folder_copy_outlined, size: 18),
-          onPressed: () => _importFolder(),
-          child: Text('导入${vaultBasisDescriptor(VaultBasisKind.folder).title}'),
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('新建凭据'),
         ),
       ],
     );
-  }
-
-  Future<void> _importFolder() async {
-    final service = widget.vaultFolderService;
-    if (service == null) {
-      _showError('保险箱未解锁，无法导入文件夹凭据。');
-      return;
-    }
-    await pickAndImportVaultFolder(context, service);
   }
 
   /// 把账号先按用户分组分区、再按服务名归组。

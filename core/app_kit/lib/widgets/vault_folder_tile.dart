@@ -32,10 +32,14 @@ class VaultFolderTile extends StatefulWidget {
     super.key,
     required this.service,
     required this.folder,
+    this.onRemoved,
   });
 
   final VaultFolderService service;
   final VaultFolder folder;
+
+  /// 文件夹凭据被移除（密文已删除）后回调，宿主可据此清掉账号上的引用选项。
+  final VoidCallback? onRemoved;
 
   @override
   State<VaultFolderTile> createState() => _VaultFolderTileState();
@@ -186,6 +190,7 @@ class _VaultFolderTileState extends State<VaultFolderTile> {
     setState(() => _busy = true);
     try {
       await widget.service.removeFolder(widget.folder.id);
+      widget.onRemoved?.call();
       if (mounted) {
         _showMessage('已移除文件夹凭据');
       }
@@ -283,8 +288,10 @@ class _VaultFolderTileState extends State<VaultFolderTile> {
   }
 
   String _folderName() {
-    final name = widget.folder.name.trim();
-    return name.isEmpty ? widget.folder.id : name;
+    final current =
+        widget.service.folderById(widget.folder.id) ?? widget.folder;
+    final name = current.name.trim();
+    return name.isEmpty ? current.id : name;
   }
 
   void _showMessage(String message) => context.showAppMessage(message);

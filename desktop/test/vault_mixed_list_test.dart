@@ -1,8 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/models/vault_basis.dart';
-import 'package:lgroup_app_kit/models/vault_folder.dart';
 import 'package:lgroup_app_kit/widgets/vault_mixed_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -215,30 +212,30 @@ void main() {
   test('行按最近更新时间倒序排列', () {
     final older = DateTime(2026, 1, 1, 9, 30);
     final newer = DateTime(2026, 1, 2, 9, 30);
-    final service = VaultServiceRow(
+    final olderService = VaultServiceRow(
       serviceName: '旧服务',
       entries: [entry('旧服务', 'a', older)],
     );
-    final folder = VaultFolderRow(folder: _folder('新文件夹', newer));
+    final newerService = VaultServiceRow(
+      serviceName: '新服务',
+      entries: [entry('新服务', 'b', newer)],
+    );
 
-    final sorted = [service, folder]
+    final sorted = [olderService, newerService]
       ..sort((a, b) => b.sortTime.compareTo(a.sortTime));
 
-    expect(sorted.first.name, '新文件夹');
+    expect(sorted.first.name, '新服务');
   });
 
-  test('行模型暴露所属依据种类', () {
+  test('行模型暴露所属依据种类与名称', () {
     final now = DateTime(2026, 1, 1);
     final service = VaultServiceRow(
       serviceName: 'GitHub',
       entries: [entry('GitHub', 'octocat', now)],
     );
-    final folder = VaultFolderRow(folder: _folder('服务器', now));
 
     expect(service.kind, VaultBasisKind.password);
-    expect(folder.kind, VaultBasisKind.folder);
     expect(service.name, 'GitHub');
-    expect(folder.name, '服务器');
   });
 
   testWidgets('密码服务卡片一行两张，展开的卡片占满整行', (tester) async {
@@ -310,14 +307,4 @@ void main() {
     expect(find.text('工作'), findsOneWidget);
     expect(find.text('空分组'), findsOneWidget);
   });
-}
-
-VaultFolder _folder(String name, DateTime createdAt) {
-  return VaultFolder(
-    id: 'vf_test',
-    salt: Uint8List.fromList(List<int>.filled(16, 0)),
-    createdAt: createdAt,
-    name: name,
-    slug: name,
-  );
 }

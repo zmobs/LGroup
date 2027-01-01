@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -14,8 +15,13 @@ import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/web_link.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/models/vault_folder.dart';
+import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
+import 'package:lgroup_app_kit/widgets/vault_folder_import.dart';
+import 'package:lgroup_app_kit/widgets/vault_folder_tile.dart';
+import 'package:lgroup_app_kit/widgets/vault_name_dialog.dart';
 
 class AssetDetailView extends StatefulWidget {
   const AssetDetailView({
@@ -28,10 +34,14 @@ class AssetDetailView extends StatefulWidget {
     this.initialTitle,
     this.initialGroup,
     this.availableGroups = const <String>{},
+    this.vaultFolderService,
   });
 
   final PasswordRepository repository;
   final PasswordEntry? entry;
+
+  /// 托管文件夹服务；保险箱未解锁时为 null，此时无法添加 / 操作挂载文件夹。
+  final VaultFolderService? vaultFolderService;
 
   /// 新建时预填的服务名称（从某个服务分组里「添加账号」进入时使用）。
   final String? initialTitle;
@@ -98,6 +108,15 @@ class _AssetDetailViewState extends State<AssetDetailView> {
   bool _saving = false;
   bool _deleting = false;
 
+  /// 账号挂载的文件夹凭据 id（作为自定义选项里的 folder 类型保存）。
+  String? _folderId;
+
+  /// 本次编辑中新建、尚未随账号保存的文件夹；放弃编辑时清理掉，避免遗留孤儿。
+  final Set<String> _createdFolderIds = <String>{};
+
+  /// 已保存基线：文件夹被立即解绑并写库后同步更新，供改动判断与删除使用。
+  PasswordEntry? _baseEntry;
+
   /// 服务名称为空时的错误提示，贴着输入框显示（页面级表单用 errorText）。
   String? _titleError;
 
@@ -107,6 +126,7 @@ class _AssetDetailViewState extends State<AssetDetailView> {
   void initState() {
     super.initState();
     final entry = widget.entry;
+    _baseEntry = entry;
     _titleController = TextEditingController(
       text: entry?.title ?? widget.initialTitle ?? '',
     );
@@ -120,6 +140,12 @@ class _AssetDetailViewState extends State<AssetDetailView> {
       text: entry?.group ?? widget.initialGroup ?? '',
     );
     for (final option in entry?.options ?? const <PasswordOption>[]) {
+      if (option.isFolder) {
+        if (_folderId == null && option.value.trim().isNotEmpty) {
+          _folderId = option.value.trim();
+        }
+        continue;
+      }
       _optionDrafts.add(
         _OptionDraft(
           key: option.key,
@@ -159,6 +185,7 @@ class _AssetDetailViewState extends State<AssetDetailView> {
   }
 
   List<PasswordOption> _draftOptions() => [
+    if (_folderId != null) PasswordOption.folder(_folderId!),
     for (final draft in _optionDrafts)
       if (draft.keyController.text.trim().isNotEmpty)
         PasswordOption(
@@ -179,7 +206,8 @@ class _AssetDetailViewState extends State<AssetDetailView> {
       if (a[index].key != b[index].key ||
           a[index].value != b[index].value ||
           a[index].secret != b[index].secret ||
-          a[index].cliReadable != b[index].cliReadable) {
+          a[index].cliReadable != b[index].cliReadable ||
+          a[index].type != b[index].type) {
         return false;
       }
     }
@@ -187,7 +215,7 @@ class _AssetDetailViewState extends State<AssetDetailView> {
   }
 
   bool get _hasChanges {
-    final entry = widget.entry;
+    final entry = _baseEntry;
     final options = _draftOptions();
     if (entry == null) {
       return _titleController.text.trim() !=
@@ -227,11 +255,43 @@ class _AssetDetailViewState extends State<AssetDetailView> {
     );
 
     if (discard) {
-      widget.onBack();
+      await _discardCreatedFolders();
+      if (mounted) {
+        widget.onBack();
+      }
     }
   }
 
+  /// 放弃编辑时清理本次新建但未保存的文件夹凭据，避免留下孤儿密文。
+  Future<void> _discardCreatedFolders() async {
+    final service = widget.vaultFolderService;
+    if (service == null || _createdFolderIds.isEmpty) {
+      return;
+    }
+    for (final id in _createdFolderIds.toList()) {
+      try {
+        await service.removeFolder(id);
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'VaultFolder',
+          '清理未保存的文件夹凭据失败：$id',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    _createdFolderIds.clear();
+  }
+
   Future<void> _save() async {
+    final folderId = _folderId;
+    if (folderId != null) {
+      final service = widget.vaultFolderService;
+      if (service == null || service.folderById(folderId) == null) {
+        context.showAppError('挂载的文件夹凭据已不存在，请先移除后再保存');
+        return;
+      }
+    }
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       setState(() => _titleError = '请先填写服务名称');
@@ -286,6 +346,8 @@ class _AssetDetailViewState extends State<AssetDetailView> {
         return;
       }
       _updatedAt = now;
+      _baseEntry = entry;
+      _createdFolderIds.clear();
       widget.onChanged?.call();
       _showMessage('已保存「$title」的账号');
       widget.onFinished();
@@ -305,9 +367,13 @@ class _AssetDetailViewState extends State<AssetDetailView> {
   }
 
   Future<void> _delete() async {
-    final entry = widget.entry;
+    final entry = _baseEntry ?? widget.entry;
     if (entry == null || entry.id == null) {
       widget.onBack();
+      return;
+    }
+    if (_folderId != null || entry.hasFolder) {
+      context.showAppError('该账号挂载了文件夹凭据，请先移除文件夹凭据才能删除凭据');
       return;
     }
 
@@ -373,6 +439,120 @@ class _AssetDetailViewState extends State<AssetDetailView> {
 
   void _addOption({bool secret = false}) {
     setState(() => _optionDrafts.add(_OptionDraft(secret: secret)));
+  }
+
+  /// 给当前账号挂载一个文件夹凭据（作为自定义选项的 folder 类型保存）。
+  ///
+  /// 每个账号最多挂载一个：可导入本机目录，也可新建空文件夹。
+  Future<void> _addFolderAttachment() async {
+    final service = widget.vaultFolderService;
+    if (service == null) {
+      context.showAppError('保险箱未解锁，无法添加文件夹凭据');
+      return;
+    }
+    if (_folderId != null) {
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('添加文件夹凭据'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop('import'),
+            child: const Text('导入本机目录'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop('create'),
+            child: const Text('新建空文件夹'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) {
+      return;
+    }
+    if (choice == 'import') {
+      final folder = await pickAndImportVaultFolder(context, service);
+      if (!mounted || folder == null) {
+        return;
+      }
+      _attachFolder(folder);
+      return;
+    }
+    final name = await VaultNameDialog.show(
+      context,
+      title: '新建文件夹凭据',
+      initialName: '',
+      helper: '文件夹凭据会随这个账号一起保存，保存前退出会清理掉。',
+      confirmLabel: '创建',
+    );
+    final trimmed = name?.trim() ?? '';
+    if (!mounted || trimmed.isEmpty) {
+      return;
+    }
+    try {
+      final folder = await service.createFolder(trimmed);
+      if (!mounted) {
+        return;
+      }
+      _attachFolder(folder);
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Vault',
+        '新建文件夹凭据失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('新建文件夹凭据失败：$error');
+      }
+    }
+  }
+
+  void _attachFolder(VaultFolder folder) {
+    setState(() {
+      _folderId = folder.id;
+      _createdFolderIds.add(folder.id);
+    });
+  }
+
+  /// 文件夹凭据被删除后，清掉本地引用；已保存的账号立即写库解除引用。
+  Future<void> _detachFolderAttachment(String folderId) async {
+    setState(() {
+      if (_folderId == folderId) {
+        _folderId = null;
+      }
+      _createdFolderIds.remove(folderId);
+    });
+    final entry = _baseEntry ?? widget.entry;
+    if (entry?.id == null || !entry!.hasFolder) {
+      return;
+    }
+    final updated = entry.copyWith(
+      options: <PasswordOption>[
+        for (final option in entry.options)
+          if (!(option.isFolder && option.value.trim() == folderId)) option,
+      ],
+      updatedAt: DateTime.now(),
+    );
+    try {
+      await widget.repository.update(updated);
+      if (mounted) {
+        setState(() => _baseEntry = updated);
+      }
+      widget.onChanged?.call();
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Vault',
+        '解除文件夹挂载失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('解除文件夹挂载失败：$error');
+      }
+    }
   }
 
   /// 用系统浏览器打开填写的网站主页。
@@ -691,6 +871,14 @@ class _AssetDetailViewState extends State<AssetDetailView> {
             children: [
               const Expanded(child: _FieldLabel('自定义选项')),
               TextButton.icon(
+                onPressed:
+                    widget.vaultFolderService != null && _folderId == null
+                    ? () => unawaited(_addFolderAttachment())
+                    : null,
+                icon: const Icon(Icons.folder_copy_outlined, size: 16),
+                label: const Text('添加文件夹'),
+              ),
+              TextButton.icon(
                 onPressed: () => _addOption(secret: true),
                 icon: const Icon(Icons.vpn_key_outlined, size: 16),
                 label: const Text('添加密钥'),
@@ -706,6 +894,8 @@ class _AssetDetailViewState extends State<AssetDetailView> {
           Text(
             'key-value 附加配置（例如 API 地址、令牌），默认仅在本机保管。\n'
             '「密钥」是多行长文本（PEM 私钥、证书、长令牌），列表里默认收起。\n'
+            '「文件夹」把加密托管的文件夹凭据挂到当前账号上（每个账号最多一个，需保存后生效）；'
+            '默认保持加密，进入明文阶段后才生成工作目录并开始倒计时。\n'
             '点击行尾终端图标可允许本机 CLI 只读；密码字段永不开放，密钥项只能由 5 分钟 secret keypass 读取。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
@@ -714,7 +904,31 @@ class _AssetDetailViewState extends State<AssetDetailView> {
             ),
           ),
           const SizedBox(height: 12),
-          if (_optionDrafts.isEmpty)
+          if (_folderId != null) ...[
+            Builder(
+              builder: (context) {
+                final service = widget.vaultFolderService;
+                final folder = service?.folderById(_folderId!);
+                if (service == null || folder == null) {
+                  return Text(
+                    '挂载的文件夹凭据已不存在。',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.error,
+                    ),
+                  );
+                }
+                return VaultFolderTile(
+                  service: service,
+                  folder: folder,
+                  onRemoved: () =>
+                      unawaited(_detachFolderAttachment(folder.id)),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_folderId == null && _optionDrafts.isEmpty)
             Text(
               '还没有自定义选项。',
               style: TextStyle(

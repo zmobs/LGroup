@@ -505,7 +505,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 
 ## 其他内置工具
 
-- 保险箱资产页：`screens/assets_page.dart` 是侧栏「保险箱」解锁后的主界面，按 `models/vault_basis.dart` 的种类目录分区渲染，条目详情在 `screens/asset_detail_view.dart`；托管文件夹区块在 `widgets/vault_folder_section.dart` / `vault_folder_tile.dart`，混合列表在 `widgets/vault_mixed_list.dart`。
+- 保险箱资产页：`screens/assets_page.dart` 是侧栏「保险箱」解锁后的主界面，只列密码凭据（分组 → 服务卡片 → 账号，`widgets/vault_mixed_list.dart`）；条目详情在 `screens/asset_detail_view.dart`，文件夹凭据作为账号的自定义选项（`type: folder`）挂载与操作（`widgets/vault_folder_tile.dart`），卡片与账号行显示文件夹状态与明文倒计时。`models/vault_basis.dart` 仍保留种类标题等展示元数据。
 - SQLite 编辑：管理界面是声明式插件包 `../lg-plugin/com.dobuilder.sqlite_editor`，驱动与连接在宿主 `sqlite.*` Host API，见本节前文。
 - 启动项管理：`screens/startup_items_page.dart` 与 `services/startup_item_service.dart` 读写注册表 Run 与启动文件夹。
 - 网址收藏：管理界面与首页快捷入口都随声明式插件包（`../lg-plugin/com.dobuilder.web_bookmarks`，默认不安装，卸载后页面与入口一起消失）；宿主只保留 `services/plugins/bookmark_service.dart` 的数据服务与 `web_bookmarks.*` Host API，数据随数据目录走。页面用 `dialog` 弹窗新增/编辑、按分组平铺列表（宿主动作把分组拍平成带表头的 `state.rows`）；只填网址时 `web_bookmarks.save` 会抓网页标题并缓存站点图标（以 `data:image/png;base64,...` 回给 DSL 列表），图标缓存在数据目录 `bookmark_icons/`。
