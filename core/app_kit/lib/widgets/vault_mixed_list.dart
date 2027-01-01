@@ -302,10 +302,10 @@ class _GroupHeaderRow extends StatelessWidget {
   }
 }
 
-/// 分组内密码服务卡片的排布：一行两张；展开账号的卡片自动占满整行。
+/// 分组内密码服务卡片的排布：始终一行两张，展开账号也只占所在列的半宽。
 ///
-/// 展开状态由本组件持有而不是每张卡片各自持有：这样展开/收起时卡片能在
-/// 同一行（半宽）与整行（通栏）之间切换，账号列表不会被半宽挤压。
+/// 展开状态由本组件持有而不是每张卡片各自持有：展开/收起时卡片宽度不变，
+/// 只改变自身高度，避免选中后突然横跨整行导致版式跳动。
 class _ServiceCardGrid extends StatefulWidget {
   const _ServiceCardGrid({
     required this.services,
@@ -337,19 +337,16 @@ class _ServiceCardGridState extends State<_ServiceCardGrid> {
 
   @override
   Widget build(BuildContext context) {
-    // 相邻的两张收起卡片并排；展开的卡片单独占满一行。
+    // 无论是否展开，相邻两张卡片始终并排成两列。
     final lines = <List<VaultServiceRow>>[];
-    for (final row in widget.services) {
-      final last = lines.isEmpty ? null : lines.last;
-      if (_expanded.contains(_serviceKey(row))) {
-        lines.add([row]);
-      } else if (last != null &&
-          last.length == 1 &&
-          !_expanded.contains(_serviceKey(last.single))) {
-        last.add(row);
-      } else {
-        lines.add([row]);
-      }
+    for (var index = 0; index < widget.services.length; index += 2) {
+      final end = index + 2;
+      lines.add(
+        widget.services.sublist(
+          index,
+          end > widget.services.length ? widget.services.length : end,
+        ),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -373,7 +370,7 @@ class _ServiceCardGridState extends State<_ServiceCardGrid> {
 String _serviceKey(VaultServiceRow row) =>
     '${row.groupName}\u0000${row.serviceName}';
 
-/// 一行两张密码服务卡片；展开态或奇数最后一张时只放一张，占满整行。
+/// 一行两张密码服务卡片；奇数最后一张保留左列半宽，右列留空。
 class _ServiceCardLine extends StatelessWidget {
   const _ServiceCardLine({
     required this.rows,
@@ -405,15 +402,14 @@ class _ServiceCardLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (rows.length == 1) {
-      return _card(rows.single);
-    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: _card(rows[0])),
         const SizedBox(width: 12),
-        Expanded(child: _card(rows[1])),
+        Expanded(
+          child: rows.length > 1 ? _card(rows[1]) : const SizedBox.shrink(),
+        ),
       ],
     );
   }
@@ -423,7 +419,7 @@ class _ServiceCardLine extends StatelessWidget {
 ///
 /// 默认收起：标题行给出服务名与账号数量，点标题行或右侧箭头才展开账号，
 /// 账号一多时列表不会被撑得很长。展开状态由 [_ServiceCardGrid] 持有，
-/// 列表重排不会丢；展开后卡片占满整行，账号行仍从标题文字起点缩进。
+/// 列表重排不会丢；展开后卡片仍在原列内向下展开，账号行仍从标题文字起点缩进。
 class _ServiceRowCard extends StatelessWidget {
   const _ServiceRowCard({
     super.key,

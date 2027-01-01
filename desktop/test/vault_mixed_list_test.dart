@@ -238,7 +238,7 @@ void main() {
     expect(service.name, 'GitHub');
   });
 
-  testWidgets('密码服务卡片一行两张，展开的卡片占满整行', (tester) async {
+  testWidgets('密码服务卡片始终一行两张，展开的卡片保持半宽', (tester) async {
     final now = DateTime(2026, 1, 1, 9, 30);
     final rows = <VaultListRow>[
       VaultServiceRow(
@@ -283,11 +283,17 @@ void main() {
     expect(tester.getRect(apple).top, greaterThan(githubRect.bottom));
     expect(tester.getRect(apple).left, closeTo(githubRect.left, 1));
 
-    // 展开 GitHub 后它独占整行，账号内容不被半宽挤压。
+    // 展开 GitHub 后仍在原列向下展开，宽度保持半宽，不横跨整行。
     await tester.tap(find.text('GitHub'));
     await tester.pumpAndSettle();
     expect(find.text('octocat'), findsOneWidget);
-    expect(tester.getRect(github).width, closeTo(listWidth, 2));
+    expect(tester.getRect(github).width, closeTo((listWidth - 12) / 2, 2));
+    expect(
+      tester.getRect(google).left,
+      greaterThan(tester.getRect(github).right),
+    );
+    // 奇数最后一张也占半宽，右列留空。
+    expect(tester.getRect(apple).width, closeTo((listWidth - 12) / 2, 2));
   });
 
   testWidgets('空分组标题给出空分组提示', (tester) async {
