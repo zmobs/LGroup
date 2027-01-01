@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  testWidgets('移除与恢复上一版收进「更多」菜单，移除仍需二次确认', (tester) async {
+  testWidgets('默认加密、手动进入明文后显示倒计时并收口', (tester) async {
     late Directory root;
     late Directory source;
     late VaultFolderService service;
@@ -32,7 +32,6 @@ void main() {
         name: 'servers',
       );
       folderId = folder.id;
-      workspaceFile = p.join(service.pathFor(folderId), 'config.yaml');
     });
 
     addTearDown(() async {
@@ -55,9 +54,25 @@ void main() {
       ),
     );
 
-    // 常用操作留在卡片上；低频的恢复与破坏性的移除不再是常驻按钮。
+    // 默认是加密态：只给出「进入明文」入口，不提供打开目录 / 复制路径。
+    expect(find.textContaining('进入明文（'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '打开目录'), findsNothing);
+    expect(find.widgetWithText(TextButton, '复制路径'), findsNothing);
+    expect(service.isMountedFolder(folderId), isFalse);
+
+    // 手动进入明文后：倒计时、别名路径与常用操作出现。
+    await tester.runAsync(() async {
+      await service.mountFolder(folderId);
+      workspaceFile = p.join(service.pathFor(folderId), 'config.yaml');
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('明文剩余'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '打开目录'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '复制路径'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '立即加密'), findsOneWidget);
+    expect(find.textContaining('进入明文（'), findsNothing);
+
+    // 低频的恢复与破坏性的移除不再是常驻按钮。
     expect(find.widgetWithText(TextButton, '恢复上一版'), findsNothing);
     expect(find.widgetWithText(TextButton, '移除'), findsNothing);
 
@@ -109,5 +124,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('恢复上一版'), findsOneWidget);
     expect(find.text('config.yaml'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    // 立即加密后回到加密态：倒计时与工作目录操作消失，重新给出「进入明文」。
+    await tester.runAsync(() => service.lockFolder(folderId));
+    await tester.pumpAndSettle();
+    expect(service.isMountedFolder(folderId), isFalse);
+    expect(find.textContaining('明文剩余'), findsNothing);
+    expect(find.widgetWithText(TextButton, '立即加密'), findsNothing);
+    expect(find.textContaining('进入明文（'), findsOneWidget);
   });
 }

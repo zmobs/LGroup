@@ -23,6 +23,8 @@ void main() {
     expect(agents, contains('state.json'));
     expect(agents, contains(r'by-name\server-config'));
     expect(agents, contains('pending'));
+    expect(agents, contains('明文阶段'));
+    expect(agents, contains('vault folders mount'));
 
     final skill = await File(p.join(directory.path, AgentDoc.skillFileName))
         .readAsString();

@@ -170,6 +170,7 @@ void main() {
         name: 'servers',
       );
       folderId = folder.id;
+      await folderService.mountFolder(folder.id);
       aliasBefore = folderService.aliasPathFor(folder.id)!;
     });
     await pumpPage(tester);

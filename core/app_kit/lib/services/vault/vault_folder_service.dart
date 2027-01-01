@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,27 +13,48 @@ import '../../models/vault_folder.dart';
 import 'agent_doc.dart';
 import 'vault_folder_cipher.dart';
 import 'vault_folder_sync.dart';
+import 'vault_manifest.dart';
 import 'vault_workspace_link.dart';
 
-/// 托管文件夹的完整生命周期：导入、挂载、轮询同步、锁定清理。
+/// 托管文件夹的完整生命周期：导入、按需进入明文阶段、轮询同步、到期/锁定清理。
+///
+/// 保险箱解锁时只读取 registry 与加密 manifest 的元数据（名称 / slug / 文件数），
+/// 不会解密出任何文件或建立工作目录。用户为某个文件夹手动触发「进入明文」后，
+/// 才把密文解密到工作目录并建立 `by-name/<slug>` 别名；倒计时（默认 60 分钟）
+/// 到期、用户点「立即加密」或锁箱时，强制同步落盘并删除明文目录。
 class VaultFolderService extends ChangeNotifier {
   VaultFolderService({
     required this.paths,
     required this.masterPassword,
     this.pollInterval = const Duration(seconds: 2),
     this.keepPreviousVersion = true,
-  }) : _repository = VaultFolderRepository(paths);
+    this.plaintextDuration = const Duration(minutes: 60),
+    this.expiryCheckInterval = const Duration(seconds: 1),
+    DateTime Function()? now,
+  }) : _repository = VaultFolderRepository(paths),
+       _now = now ?? DateTime.now;
 
   final AppPaths paths;
   final String masterPassword;
   final Duration pollInterval;
   final bool keepPreviousVersion;
+
+  /// 手动进入明文阶段后的默认有效期（倒计时）。
+  final Duration plaintextDuration;
+
+  /// 检查明文阶段是否到期的周期；按墙上时钟判断，系统睡眠恢复后也能及时收口。
+  final Duration expiryCheckInterval;
+
+  final DateTime Function() _now;
   final VaultFolderRepository _repository;
 
   final List<VaultFolder> _folders = [];
   final Map<String, VaultFolderSync> _mounted = {};
+  final Map<String, DateTime> _plaintextUntil = {};
   final Map<String, String> _aliases = {};
-  final Set<String> _takenSlugs = <String>{};
+  final Map<String, int> _fileCounts = {};
+  final Map<String, String> _slugOwners = <String, String>{};
+  Timer? _expiryTimer;
   bool _shutdown = false;
 
   List<VaultFolder> get folders => List<VaultFolder>.unmodifiable(_folders);
@@ -48,9 +70,15 @@ class VaultFolderService extends ChangeNotifier {
 
   bool get isMounted => _mounted.isNotEmpty;
 
-  int fileCountFor(String id) => _mounted[id]?.files.length ?? 0;
+  int fileCountFor(String id) {
+    final sync = _mounted[id];
+    if (sync != null) {
+      return sync.files.length;
+    }
+    return _fileCounts[id] ?? 0;
+  }
 
-  /// 交给 agent / CLI 的稳定路径；没建成别名时为 null（退化成按 id 的路径）。
+  /// 交给 agent / CLI 的稳定路径；没进入明文阶段或没建成别名时为 null。
   String? aliasPathFor(String id) => _aliases[id];
 
   /// 真实工作目录（别名指向它）。
@@ -59,8 +87,24 @@ class VaultFolderService extends ChangeNotifier {
   /// 复制给外部使用时优先用稳定路径。
   String pathFor(String id) => _aliases[id] ?? workspacePathFor(id);
 
-  /// 该文件夹是否处于解锁挂载态（本地工作目录生命周期判断用）。
+  /// 该文件夹是否处于明文阶段（工作目录与别名存在）。
   bool isMountedFolder(String id) => _mounted.containsKey(id);
+
+  /// 默认明文阶段时长（界面文案用）。
+  Duration get defaultPlaintextDuration => plaintextDuration;
+
+  /// 明文阶段到期时间；未进入明文阶段时为 null。
+  DateTime? plaintextUntilFor(String id) => _plaintextUntil[id];
+
+  /// 明文阶段剩余时间；未进入明文阶段时为 null，已到期为 0。
+  Duration? plaintextRemaining(String id) {
+    final until = _plaintextUntil[id];
+    if (until == null) {
+      return null;
+    }
+    final remaining = until.difference(_now());
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
 
   /// manifest 里全部相对路径，作为工作目录文件清单的真源。
   /// 未挂载时返回空集。
@@ -108,7 +152,11 @@ class VaultFolderService extends ChangeNotifier {
     }
   }
 
-  Future<void> mountAll() async {
+  /// 解锁时加载文件夹凭据列表与元数据（名称 / slug / 文件数）。
+  ///
+  /// 只解密各文件夹的加密 manifest 头部，不写任何明文文件、不建别名、
+  /// 不启动同步轮询；明文只会在用户手动 [mountFolder] 后出现。
+  Future<void> loadFolders() async {
     if (_shutdown) {
       return;
     }
@@ -117,23 +165,94 @@ class VaultFolderService extends ChangeNotifier {
     _folders
       ..clear()
       ..addAll(loaded);
-    await paths.vaultWorkspacesDirectory.create(recursive: true);
-    // 别名目录每次挂载重建：id 不变但名称可能变，残留的旧别名不该继续可用。
     _aliases.clear();
-    _takenSlugs.clear();
-    await VaultWorkspaceLink.removeAll(_byNameDirectory);
-    for (final folder in loaded) {
+    _plaintextUntil.clear();
+    _slugOwners.clear();
+    _fileCounts.clear();
+    for (var index = 0; index < _folders.length; index++) {
+      final folder = _folders[index];
+      var name = folder.name;
+      var slug = folder.slug;
+      var fileCount = 0;
+      VaultManifest? manifest;
       try {
-        await _mount(folder);
+        manifest = await _readManifest(folder);
+        if (manifest != null) {
+          if (manifest.name.isNotEmpty) {
+            name = manifest.name;
+          }
+          if (manifest.slug.isNotEmpty) {
+            slug = manifest.slug;
+          }
+          fileCount = manifest.files.length;
+        }
       } catch (error, stackTrace) {
-        AppLogger.instance.error(
+        AppLogger.instance.warn(
           'VaultFolder',
-          '挂载托管文件夹失败：${folder.id}',
+          '读取文件夹凭据元数据失败：${folder.id}',
           error: error,
           stackTrace: stackTrace,
         );
       }
+      if (slug.isEmpty) {
+        slug = _allocateSlug(name.isEmpty ? folder.id : name, folder.id);
+      } else {
+        final owner = _slugOwners[slug.toLowerCase()];
+        if (owner != null && owner != folder.id) {
+          // 与旧数据补的 slug 撞名：重新分配，保证「slug 就是别名目录名」。
+          slug = _allocateSlug(name.isEmpty ? folder.id : name, folder.id);
+        } else {
+          _slugOwners[slug.toLowerCase()] = folder.id;
+        }
+      }
+      final updated = folder.copyWith(name: name, slug: slug);
+      _folders[index] = updated;
+      _fileCounts[folder.id] = fileCount;
+      if (manifest != null &&
+          (manifest.slug != slug || manifest.name != name)) {
+        try {
+          manifest.slug = slug;
+          manifest.name = name;
+          await _writeManifest(updated, manifest);
+        } catch (error, stackTrace) {
+          AppLogger.instance.warn(
+            'VaultFolder',
+            '回写文件夹凭据元数据失败：${folder.id}',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
     }
+    notifyListeners();
+  }
+
+  /// 让某个文件夹进入明文阶段：解密工作目录、建立别名并开始倒计时。
+  ///
+  /// 默认 [plaintextDuration]（60 分钟）；到期自动 [lockFolder]。
+  /// 已在明文阶段时直接返回（不重置倒计时）。
+  Future<void> mountFolder(String id, {Duration? duration}) async {
+    if (_shutdown) {
+      return;
+    }
+    final folder = folderById(id);
+    if (folder == null) {
+      throw StateError('找不到文件夹凭据：$id');
+    }
+    if (_mounted.containsKey(id)) {
+      return;
+    }
+    await paths.vaultWorkspacesDirectory.create(recursive: true);
+    await _mount(folder);
+    final activeDuration = duration ?? plaintextDuration;
+    _plaintextUntil[id] = _now().add(
+      activeDuration.isNegative ? Duration.zero : activeDuration,
+    );
+    _startExpiryWatch();
+    AppLogger.instance.info(
+      'VaultFolder',
+      '文件夹凭据进入明文阶段：$id（${activeDuration.inMinutes} 分钟）',
+    );
     notifyListeners();
   }
 
@@ -152,9 +271,10 @@ class VaultFolderService extends ChangeNotifier {
         ? name!.trim()
         : fallbackName;
     // 稳定路径标识在导入时定下：之后改显示名不会动它，agent 手里的路径继续有效。
-    final slug = _allocateSlug(displayName);
+    final folderId = VaultFolder.newId();
+    final slug = _allocateSlug(displayName, folderId);
     final folder = VaultFolder(
-      id: VaultFolder.newId(),
+      id: folderId,
       salt: VaultFolder.newSalt(),
       createdAt: DateTime.now(),
       name: displayName,
@@ -179,13 +299,15 @@ class VaultFolderService extends ChangeNotifier {
       sync.start();
       _mounted[folder.id] = sync;
       _folders.add(folder);
+      _fileCounts[folder.id] = sync.files.length;
       await _repository.save(_folders);
       AppLogger.instance.info(
         'VaultFolder',
         '已导入托管文件夹 $displayName（${folder.id}），'
             '稳定路径 ${_aliases[folder.id] ?? workspace.path}',
       );
-      notifyListeners();
+      // 导入完成后立即收口回加密状态：明文只由用户手动触发。
+      await lockFolder(folder.id);
       return folder;
     } catch (error) {
       final sync = _mounted.remove(folder.id);
@@ -203,9 +325,10 @@ class VaultFolderService extends ChangeNotifier {
     if (displayName.isEmpty) {
       throw ArgumentError.value(name, 'name', '文件夹凭据名称不能为空');
     }
-    final slug = _allocateSlug(displayName);
+    final folderId = VaultFolder.newId();
+    final slug = _allocateSlug(displayName, folderId);
     final folder = VaultFolder(
-      id: VaultFolder.newId(),
+      id: folderId,
       salt: VaultFolder.newSalt(),
       createdAt: DateTime.now(),
       name: displayName,
@@ -228,12 +351,14 @@ class VaultFolderService extends ChangeNotifier {
       sync.start();
       _mounted[folder.id] = sync;
       _folders.add(folder);
+      _fileCounts[folder.id] = sync.files.length;
       await _repository.save(_folders);
       AppLogger.instance.info(
         'VaultFolder',
         '已新建文件夹凭据 $displayName（${folder.id}）',
       );
-      notifyListeners();
+      // 新建完成后立即收口回加密状态：明文只由用户手动触发。
+      await lockFolder(folder.id);
       return folder;
     } catch (error) {
       final sync = _mounted.remove(folder.id);
@@ -319,10 +444,12 @@ class VaultFolderService extends ChangeNotifier {
   }
 
   /// 列出文件夹凭据中的文件（来自密文 manifest，不依赖界面扫描）。
+  ///
+  /// 需要处于明文阶段：未进入时抛 [StateError]，避免把「锁定」误报成「空目录」。
   List<Map<String, Object?>> listFiles(String folderId) {
     final sync = _mounted[folderId];
     if (sync == null) {
-      return const <Map<String, Object?>>[];
+      throw StateError('文件夹凭据未进入明文阶段：$folderId');
     }
     return <Map<String, Object?>>[
       for (final file in sync.files)
@@ -365,18 +492,28 @@ class VaultFolderService extends ChangeNotifier {
 
   Future<void> removeFolder(String id) async {
     await _removeAlias(id);
+    _plaintextUntil.remove(id);
     final sync = _mounted.remove(id);
     if (sync != null) {
-      await sync.lock();
-      sync.dispose();
+      try {
+        await sync.lock();
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'VaultFolder',
+          '移除前收尾同步失败：$id',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      } finally {
+        sync.dispose();
+      }
     }
     await _deleteDirectoryQuietly(_workspaceDirectory(id));
     await _deleteDirectoryQuietly(_folderDirectory(id));
-    final removed = _folders.where((folder) => folder.id == id).firstOrNull;
-    if (removed != null && removed.slug.isNotEmpty) {
-      _takenSlugs.remove(removed.slug.toLowerCase());
-    }
+    _slugOwners.removeWhere((_, owner) => owner == id);
+    _fileCounts.remove(id);
     _folders.removeWhere((folder) => folder.id == id);
+    _stopExpiryWatchIfIdle();
     await _repository.save(_folders);
     notifyListeners();
   }
@@ -399,24 +536,27 @@ class VaultFolderService extends ChangeNotifier {
       return;
     }
     final sync = _mounted[id];
-    if (sync == null) {
-      throw StateError('文件夹未挂载，无法重命名');
+    if (sync != null) {
+      await sync.setName(trimmed);
+      _folders[index] = current.copyWith(name: trimmed);
+      // 别名与稳定路径不动，只刷新工作目录里带名称的说明文件。
+      await _writeWorkspaceInfo(
+        id,
+        trimmed,
+        current.slug,
+        _aliases[id],
+        _workspaceDirectory(id),
+      );
+      await AgentDoc.writeTo(
+        _workspaceDirectory(id),
+        trimmed,
+        aliasPath: _aliases[id],
+      );
+    } else {
+      // 未进入明文阶段也能改名：只改加密 manifest 的元数据，不碰密文对象。
+      await _renameManifestMetadata(current, trimmed);
+      _folders[index] = current.copyWith(name: trimmed);
     }
-    await sync.setName(trimmed);
-    _folders[index] = current.copyWith(name: trimmed);
-    // 别名与稳定路径不动，只刷新工作目录里带名称的说明文件。
-    await _writeWorkspaceInfo(
-      id,
-      trimmed,
-      current.slug,
-      _aliases[id],
-      _workspaceDirectory(id),
-    );
-    await AgentDoc.writeTo(
-      _workspaceDirectory(id),
-      trimmed,
-      aliasPath: _aliases[id],
-    );
     AppLogger.instance.info(
       'VaultFolder',
       '已重命名托管文件夹 $id：${current.name} → $trimmed',
@@ -446,8 +586,10 @@ class VaultFolderService extends ChangeNotifier {
   }
 
   Future<void> openWorkspace(String id) async {
+    if (!_mounted.containsKey(id)) {
+      throw StateError('文件夹凭据未进入明文阶段：$id');
+    }
     final workspace = _workspaceDirectory(id);
-    await workspace.create(recursive: true);
     final target = _aliases[id] ?? workspace.path;
     try {
       if (Platform.isWindows) {
@@ -494,15 +636,31 @@ class VaultFolderService extends ChangeNotifier {
     return restored;
   }
 
+  /// 结束某个文件夹的明文阶段：强制同步落盘、删别名与明文工作目录。
+  ///
+  /// 到期自动收口与用户点「立即加密」走同一条路径；未进入明文阶段时是空操作。
   Future<void> lockFolder(String id) async {
+    _plaintextUntil.remove(id);
     final sync = _mounted.remove(id);
-    if (sync == null) {
-      return;
+    if (sync != null) {
+      try {
+        await sync.lock();
+        _fileCounts[id] = sync.files.length;
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'VaultFolder',
+          '锁定托管文件夹失败：$id',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      } finally {
+        sync.dispose();
+      }
+      await _removeAlias(id);
+      await _deleteDirectoryQuietly(_workspaceDirectory(id));
+      AppLogger.instance.info('VaultFolder', '文件夹凭据已回到加密状态：$id');
     }
-    await sync.lock();
-    sync.dispose();
-    await _removeAlias(id);
-    await _deleteDirectoryQuietly(_workspaceDirectory(id));
+    _stopExpiryWatchIfIdle();
     notifyListeners();
   }
 
@@ -511,6 +669,9 @@ class VaultFolderService extends ChangeNotifier {
       return;
     }
     _shutdown = true;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    _plaintextUntil.clear();
     for (final sync in _mounted.values.toList()) {
       try {
         await sync.lock();
@@ -526,6 +687,7 @@ class VaultFolderService extends ChangeNotifier {
       }
     }
     _mounted.clear();
+    _aliases.clear();
     await cleanupWorkspaces(paths.dataDirectory);
   }
 
@@ -533,6 +695,8 @@ class VaultFolderService extends ChangeNotifier {
   void dispose() {
     if (!_shutdown) {
       _shutdown = true;
+      _expiryTimer?.cancel();
+      _expiryTimer = null;
       for (final sync in _mounted.values) {
         sync.dispose();
       }
@@ -563,15 +727,14 @@ class VaultFolderService extends ChangeNotifier {
         ? sync.manifest.name
         : folder.name;
     var slug = sync.manifest.slug;
-    if (slug.isEmpty) {
-      // 旧版本没有 slug：按当时的名称补一个并写回密文，之后改名不再影响路径。
-      slug = _allocateSlug(name);
+    final owner = _slugOwners[slug.toLowerCase()];
+    if (slug.isEmpty || (owner != null && owner != folder.id)) {
+      // 旧版本没有 slug，或与别的文件夹撞名：重新分配并写回密文，
+      // 保证「slug 就是别名目录名」这条不变式。
+      slug = _allocateSlug(name.isEmpty ? folder.id : name, folder.id);
       await sync.setSlug(slug);
-    } else if (!_takenSlugs.add(slug.toLowerCase())) {
-      // slug 与已挂载的文件夹撞了（多半是旧数据补的 slug 与新导入的重名）：
-      // 重新分配一个，保证「slug 就是别名目录名」这条不变式。
-      slug = _allocateSlug(name);
-      await sync.setSlug(slug);
+    } else {
+      _slugOwners[slug.toLowerCase()] = folder.id;
     }
     final index = _folders.indexWhere((item) => item.id == folder.id);
     if (index >= 0) {
@@ -613,18 +776,115 @@ class VaultFolderService extends ChangeNotifier {
     await _writeWorkspaceInfo(id, name, slug, alias, workspace);
   }
 
-  /// 分配一个未被占用的稳定路径标识。
+  /// 分配一个未被其他文件夹占用的稳定路径标识。
   ///
   /// 标识只在导入时定一次，之后改名不会重新分配，agent 手里的路径始终有效。
-  String _allocateSlug(String name) {
+  String _allocateSlug(String name, String ownerId) {
     final base = VaultWorkspaceLink.sanitize(name);
     var candidate = base;
     var index = 1;
-    while (!_takenSlugs.add(candidate.toLowerCase())) {
+    while (true) {
+      final key = candidate.toLowerCase();
+      final owner = _slugOwners[key];
+      if (owner == null || owner == ownerId) {
+        _slugOwners[key] = ownerId;
+        return candidate;
+      }
       index++;
       candidate = '$base-$index';
     }
-    return candidate;
+  }
+
+  Future<VaultManifest?> _readManifest(VaultFolder folder) async {
+    final manifestFile = File(
+      p.join(
+        _folderDirectory(folder.id).path,
+        VaultFolderSync.manifestFileName,
+      ),
+    );
+    if (!await manifestFile.exists()) {
+      return null;
+    }
+    final cipher = VaultFolderCipher(
+      masterPassword,
+      folderId: folder.id,
+      salt: folder.salt,
+    );
+    try {
+      final clear = await cipher.decrypt(await manifestFile.readAsBytes());
+      final decoded = jsonDecode(utf8.decode(clear));
+      if (decoded is Map<String, dynamic>) {
+        return VaultManifest.fromJson(decoded);
+      }
+      return VaultManifest();
+    } finally {
+      cipher.dispose();
+    }
+  }
+
+  Future<void> _writeManifest(
+    VaultFolder folder,
+    VaultManifest manifest,
+  ) async {
+    final manifestFile = File(
+      p.join(
+        _folderDirectory(folder.id).path,
+        VaultFolderSync.manifestFileName,
+      ),
+    );
+    final cipher = VaultFolderCipher(
+      masterPassword,
+      folderId: folder.id,
+      salt: folder.salt,
+    );
+    try {
+      await writeBytesAtomically(
+        manifestFile,
+        await cipher.encrypt(utf8.encode(jsonEncode(manifest.toJson()))),
+      );
+    } finally {
+      cipher.dispose();
+    }
+  }
+
+  /// 未进入明文阶段时改显示名：只重写加密 manifest 里的 name 字段。
+  Future<void> _renameManifestMetadata(VaultFolder folder, String name) async {
+    final manifest = await _readManifest(folder) ?? VaultManifest();
+    manifest.name = name;
+    if (manifest.slug.isEmpty) {
+      manifest.slug = folder.slug;
+    }
+    await _writeManifest(folder, manifest);
+  }
+
+  void _startExpiryWatch() {
+    if (_expiryTimer != null || _shutdown) {
+      return;
+    }
+    _expiryTimer = Timer.periodic(expiryCheckInterval, (_) => _checkExpiries());
+  }
+
+  void _stopExpiryWatchIfIdle() {
+    if (_plaintextUntil.isEmpty) {
+      _expiryTimer?.cancel();
+      _expiryTimer = null;
+    }
+  }
+
+  void _checkExpiries() {
+    if (_shutdown || _plaintextUntil.isEmpty) {
+      return;
+    }
+    final now = _now();
+    final expired = <String>[
+      for (final entry in _plaintextUntil.entries)
+        if (!entry.value.isAfter(now)) entry.key,
+    ];
+    for (final id in expired) {
+      _plaintextUntil.remove(id);
+      AppLogger.instance.info('VaultFolder', '明文阶段到期，自动加密：$id');
+      unawaited(lockFolder(id));
+    }
   }
 
   Future<String?> _createAlias(

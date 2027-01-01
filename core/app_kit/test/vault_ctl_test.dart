@@ -100,10 +100,16 @@ void main() {
     addTearDown(() async {
       await service.shutdown();
     });
-    await service.mountAll();
+    await service.loadFolders();
     final folder = await service.createFolder('测试凭据');
     expect(folder.name, '测试凭据');
     expect(service.folderById(folder.id), isNotNull);
+    // 新建后保持加密，未进入明文阶段时 listFiles 应明确报错而不是返回空。
+    expect(service.isMountedFolder(folder.id), isFalse);
+    expect(() => service.listFiles(folder.id), throwsStateError);
+
+    await service.mountFolder(folder.id);
+    expect(service.isMountedFolder(folder.id), isTrue);
     expect(service.listFiles(folder.id), isEmpty);
 
     final source = File(p.join(dir.path, 'source.txt'));
@@ -122,6 +128,10 @@ void main() {
           service.putFile(folder.id, source.path, relativePath: '../evil.txt'),
       throwsA(isA<ArgumentError>()),
     );
+
+    await service.lockFolder(folder.id);
+    expect(service.isMountedFolder(folder.id), isFalse);
+    expect(service.fileCountFor(folder.id), 1);
   });
 
   test('vault commands enforce unlock/account/grant/confirmation', () async {
@@ -135,7 +145,7 @@ void main() {
     addTearDown(() async {
       await service.shutdown();
     });
-    await service.mountAll();
+    await service.loadFolders();
     final registry = CtlCommandRegistry()
       ..setVaultGrantValidator((token, {required requireWrite}) async {
         if (token != 'lgvg_test') {
@@ -235,7 +245,43 @@ void main() {
       grant: 'lgvg_test',
     );
     expect(created['name'], 'CLI 文件夹');
+    final folderId = created['id'] as String;
     final listed = await exec('vault.folders.list', grant: 'lgvg_test');
     expect((listed['folders'] as List), hasLength(1));
+    expect(created['mounted'], isFalse);
+
+    // 未进入明文阶段时读取文件列表应明确报 not_ready，而不是空列表。
+    expect(
+      () => exec(
+        'vault.folders.listFiles',
+        args: <String, Object?>{'folderId': folderId},
+        grant: 'lgvg_test',
+      ),
+      throwsA(
+        isA<CtlException>().having(
+          (e) => e.code,
+          'code',
+          CtlErrorCodes.notReady,
+        ),
+      ),
+    );
+
+    final mounted = await exec(
+      'vault.folders.mount',
+      args: <String, Object?>{'folderId': folderId},
+      confirmed: true,
+      grant: 'lgvg_test',
+    );
+    expect(mounted['mounted'], isTrue);
+    expect(mounted['plaintextUntil'], isNotNull);
+
+    final locked = await exec(
+      'vault.folders.lock',
+      args: <String, Object?>{'folderId': folderId},
+      confirmed: true,
+      grant: 'lgvg_test',
+    );
+    expect(locked['mounted'], isFalse);
+    expect(locked['plaintextUntil'], isNull);
   });
 }

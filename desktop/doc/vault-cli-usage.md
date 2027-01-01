@@ -20,7 +20,7 @@
 2. 填写授权名称（用于辨认，例如 `lgctl vault`）。
 3. 选择权限：
    - **只读**：只能执行 `list` / `show` / `listFiles` / `getFile`。
-   - **读写（可写入 / 删除）**：额外允许 `create` / `import` / `putFile` / `rename` / `remove` / `items.add/update/delete`。
+   - **读写（可写入 / 删除）**：额外允许 `create` / `import` / `mount` / `lock` / `putFile` / `rename` / `remove` / `items.add/update/delete`。
 4. 选择有效期：15 分钟 / 30 分钟 / 1 小时 / 24 小时 / 7 天。
 5. 点击「生成授权」：
    - 令牌明文只显示这一次，同时写入本机文件 `<数据目录>/vault/ctl_grants/<id>.token`（非 Windows chmod 600，仅保存到本机，不要外传）。
@@ -55,16 +55,22 @@
 ### 文件夹凭据（文件类型凭据）
 
 ```powershell
-# 列出所有文件夹凭据（id / 名称 / 是否挂载 / 文件数 / 明文工作目录路径）
+# 列出所有文件夹凭据（id / 名称 / 是否处于明文阶段 / 文件数 / 明文工作目录路径 / 到期时间）
 & lgctl vault folders list --grant-file "<令牌文件>"
 
-# 新建空文件夹凭据（写入 + 需 --yes + 读写授权）
+# 新建空文件夹凭据（写入 + 需 --yes + 读写授权；新建后保持加密）
 & lgctl vault folders create --name 资料 --yes --grant-file "<令牌文件>"
 
-# 把本机已有目录导入为凭据（源目录保留；导入即复制并加密）
+# 把本机已有目录导入为凭据（源目录保留；导入即复制并加密，完成后保持加密）
 & lgctl vault folders import "C:\path\to\dir" --name 资料 --yes --grant-file "<令牌文件>"
 
-# 往已有文件夹凭据放入单个文件（立即同步密文；相对路径可选，默认取文件名）
+# 让某个文件夹凭据进入明文阶段（默认 60 分钟倒计时，到期自动回密文；需 --yes）
+& lgctl vault folders mount <folderId> --yes --grant-file "<令牌文件>"
+
+# 立即结束明文阶段（强制落盘加密并删除明文工作目录；需 --yes）
+& lgctl vault folders lock <folderId> --yes --grant-file "<令牌文件>"
+
+# 往已有文件夹凭据放入单个文件（需已进入明文阶段；立即同步密文；相对路径可选，默认取文件名）
 & lgctl vault folders putFile <folderId> "C:\path\a.txt" --relativePath docs/a.txt --yes --grant-file "<令牌文件>"
 # 目标已存在时默认拒绝，加 --overwrite 覆盖
 
@@ -85,7 +91,8 @@
 说明：
 - 位置参数也可用命名参数：`--folderId`、`--sourcePath`、`--relativePath`、`--out`。
 - `putFile` 路径校验拒绝绝对路径、包含 `.`/`..` 的路径，且禁止覆盖 `AGENTS.md`/`SKILL.md`。
-- 解锁期间主程序会在工作目录保留明文供写入/导出；锁箱后工作目录被清理，密文在 `<数据目录>/vault_folders/`。
+- 保险箱解锁后文件夹凭据默认保持加密；只有 `mount`（或界面点「进入明文」）后才会在 `by-name/<slug>` 保留明文供写入/导出，`listFiles` / `getFile` / `putFile` 在未进入明文阶段时报 `not_ready`。
+- 明文阶段按文件夹独立倒计时（默认 60 分钟）；到期、`lock` 或锁箱后工作目录与别名被清理，密文在 `<数据目录>/vault_folders/`。
 
 ### 密码凭据（条目）
 

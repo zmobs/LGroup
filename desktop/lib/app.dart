@@ -850,11 +850,12 @@ class _LGroupAppState extends State<LGroupApp> {
       }
 
       try {
-        await vaultFolderService.mountAll();
+        // 只加载文件夹凭据元数据；明文由用户在保险箱页逐个手动触发。
+        await vaultFolderService.loadFolders();
       } catch (error, stackTrace) {
         AppLogger.instance.error(
           'VaultFolder',
-          '挂载托管文件夹失败，继续解锁其他功能',
+          '加载托管文件夹失败，继续解锁其他功能',
           error: error,
           stackTrace: stackTrace,
         );

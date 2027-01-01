@@ -17,19 +17,24 @@
 ```
 解锁（主密码，复用 VaultSession）
    │
-   ├─► VaultFolderService.mountAll()
+   ├─► VaultFolderService.loadFolders()
+   │      只读 registry + 解密 manifest 元数据（名称 / slug / 文件数）
+   │      不解密对象、不建工作目录、不建别名（默认保持密文态）
+   │
+   ├─► 用户对某个文件夹凭据点「进入明文」→ mountFolder(id)
    │      解密 manifest + objects → 写入明文工作目录
-   │      启动轮询同步（约 2s）
+   │      建立 by-name/<slug> 别名，启动轮询同步（约 2s）
    │      生成 AGENTS.md / SKILL.md（app 托管，不参与同步）
+   │      开始倒计时（默认 60 分钟，到期自动回密文）
    │
    ├─► agent / 外部软件 在工作目录读写、增删、轮换密钥
    │      → SyncEngine 加密回密文存储
    │
-   └─► 锁定 → 停止轮询 → 最终 flush → 删除明文工作目录
+   └─► 倒计时到期 / 点「立即加密」/ 锁定 → 停止轮询 → 最终 flush → 删除工作目录与别名
 
 备份：backup_scanner 扫描 vault_folders/（仅密文）
       → backup_service 原样上传（不二次加密）→ 每个启用仓库各一份
-恢复：restore_service 原样写回 vault_folders/ → 下次解锁重建工作目录
+恢复：restore_service 原样写回 vault_folders/ → 下次解锁只读元数据，进入明文阶段时再重建工作目录
 ```
 
 ## 目录布局
@@ -95,11 +100,13 @@ agent 侧不需要任何专用读写 API，只用文件系统；缺的是「路�
 ## 解锁 / 锁定集成
 
 - `lib/services/vault_session.dart:10-27`：增加 `masterPassword`（只读）、`vaultFolderService`；`dispose()`（`:21-26`）中卸载所有工作目录。
-- `lib/app.dart:_unlockWithPassword`（`:211-215`）构造 `VaultSession` 后调用 `mountAll()`；失败时记录 `AppLogger.error` 但不阻断其他功能。
+- `lib/app.dart:_unlockWithPassword`（`:211-215`）构造 `VaultSession` 后调用 `loadFolders()`（只加载元数据，不解密明文）；失败时记录 `AppLogger.error` 但不阻断其他功能。
+- **明文阶段按文件夹手动触发**：`mountFolder(id)` 进入明文并记录 `plaintextUntil`（默认 60 分钟）；`VaultFolderTile` 显示秒级倒计时，到期 / 点「立即加密」/ 锁箱都走 `lockFolder(id)`（停止轮询 → 强制同步落盘 → 删别名与工作目录）。到期判断按墙上时钟周期检查，系统睡眠恢复后也能及时收口；到期时间不持久化，重新解锁后一律回到密文态。
 - `lib/app.dart:_disposeVaultSession`（`:244-256`）经 `VaultSession.dispose()` 统一覆盖：显式锁定、切换数据目录、恢复前准备、app 退出。
 - 锁定动作：停止轮询 → 最终 flush → 递归删除明文工作目录（best-effort；SSD 无法保证物理擦除）。
 - 应用启动时（首次解锁前）无条件清理 `vault_workspaces/` 残留：进程崩溃/强杀时 `dispose()` 不保证执行，避免明文目录常驻。
-- 主密码不新增持久化；不重复弹窗。
+- 导入 / 新建完成后立即 `lockFolder` 回到密文态；重命名在密文态只改加密 manifest 的 `name`（不碰密文对象）。
+- 主密码不新增持久化；不重复弹窗（明文阶段的触发不要求重新输入主密码，密钥仍只在本解锁会话内存中）。
 
 ## 备份集成（沿用现有机制，无特殊逻辑）
 
@@ -144,7 +151,7 @@ SSH 访问：
 - `lib/screens/data_security_dialog.dart` 的 `build`（`:489-641`）中，在「数据目录」（`:538-585`）与「恢复备份」（`:589-629`）之间新增「托管文件夹」区：添加（用已有 `file_picker: ^10.3.10`）、列表、打开工作目录、复制稳定路径、恢复上一版、移除。不设手动「立即同步」（轮询自动提交、备份前刷盘、锁定/退出强制提交），也不设「生成手册」（每次挂载自动重写）。回调按现有方式从 `home_shell.dart:364-370` / `app.dart:165-175` 透传。
 - 后续把该区抽成 `lib/widgets/vault_folder_section.dart`，与「保险箱」页共用同一份实现：保险箱页上半段是托管文件夹，下半段是凭据管理。弹窗与页面行为一致。
 - 界面命名：托管文件夹在 UI 上称「文件夹凭据」，密码条目区称「密码凭据」；代码、日志与备份分类仍沿用 vault folder / 托管文件夹的内部叫法，改名只动用户可见文案。两类内容的统一抽象（「依据」模型与新增步骤）见 [vault-basis.md](./vault-basis.md)。
-- 每项显示 by-name 稳定路径，并提供「复制路径」（写到剪贴板，直接交给 agent）；「打开目录」优先打开别名。「更多」菜单里可重命名：名称存在加密 manifest 中，只是显示用的别名，改名只改显示名，by-name 路径不变，已交给 agent 的路径继续有效。
+- 每项默认加密态，只显示「进入明文（60 分钟）」；明文阶段显示倒计时与 by-name 稳定路径，提供「打开目录」（优先打开别名）、「复制路径」（写到剪贴板）与「立即加密」。「更多」菜单里可重命名（密文态也可改名，只改加密 manifest 的显示名，by-name 路径不变）；「恢复上一版」只在明文阶段且确有上一版时出现。
 - 保险箱页改为**单一混合列表**：文件夹凭据与密码凭据渲染成同一个列表（`lib/widgets/vault_mixed_list.dart`），行模型 `VaultListRow` 按种类分派，顶部有类型筛选器与统一的新建入口、跨两类的搜索框。详见 [vault-basis.md](./vault-basis.md)。
 - 备份页（`backup_page.dart:256-275` / `backup_settings_cards.dart`）显示该类型的条目计数，沿用现有卡片模式。
 

@@ -452,6 +452,8 @@ class _CliAccessPageState extends State<CliAccessPage> {
                 SelectableText(
                   'lgctl vault folders list --grant-file "<令牌文件>"\n'
                   'lgctl vault folders create --name 资料 --yes --grant-file "<令牌文件>"\n'
+                  'lgctl vault folders mount <folderId> --yes --grant-file "<令牌文件>"\n'
+                  'lgctl vault folders lock <folderId> --yes --grant-file "<令牌文件>"\n'
                   'lgctl vault folders putFile <folderId> <本机文件> --yes --grant-file "<令牌文件>"\n'
                   'lgctl vault folders listFiles <folderId> --grant-file "<令牌文件>"\n'
                   'lgctl vault folders getFile <folderId> <相对路径> --out <导出文件> --grant-file "<令牌文件>"\n'

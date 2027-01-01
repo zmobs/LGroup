@@ -76,6 +76,7 @@ Map<String, Object?> _folderJson(
   VaultFolder folder,
 ) {
   final mounted = service.isMountedFolder(folder.id);
+  final until = service.plaintextUntilFor(folder.id);
   return <String, Object?>{
     'id': folder.id,
     'name': folder.name,
@@ -84,7 +85,19 @@ Map<String, Object?> _folderJson(
     'mounted': mounted,
     'fileCount': service.fileCountFor(folder.id),
     if (mounted) 'path': service.pathFor(folder.id),
+    if (until != null) 'plaintextUntil': until.toIso8601String(),
   };
+}
+
+/// 需要明文阶段的操作先给出明确提示，而不是让底层报「未挂载」。
+void _requirePlaintext(VaultFolderService service, String folderId) {
+  if (!service.isMountedFolder(folderId)) {
+    throw CtlException(
+      CtlErrorCodes.notReady,
+      '文件夹凭据未进入明文阶段：$folderId',
+      hint: '先执行 vault.folders.mount $folderId（默认 60 分钟后自动加密）',
+    );
+  }
 }
 
 Map<String, Object?> _entrySummary(PasswordEntry entry) {
@@ -244,6 +257,85 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
     ),
     CtlCommand(
       descriptor: CtlCommandDescriptor(
+        name: 'vault.folders.mount',
+        domain: 'vault',
+        action: 'folders.mount',
+        summary: '让文件夹凭据进入明文阶段（默认 60 分钟后自动加密）',
+        params: _schema(<String, Object?>{
+          'folderId': _str(),
+          'positional': _pos(),
+        }),
+        risk: CtlRisk.write,
+        requiresUnlock: _unlock,
+        requiresAccount: _account,
+        requiresVaultGrant: _grant,
+        supportsDryRun: true,
+      ),
+      handler: (context) async {
+        final folderId = _argument(context, 'folderId', 0);
+        final service = folders();
+        final folder = service.folderById(folderId);
+        if (folder == null) {
+          throw CtlException(CtlErrorCodes.notFound, '文件夹凭据不存在：$folderId');
+        }
+        if (context.dryRun) {
+          return <String, Object?>{
+            'dryRun': true,
+            'folder': _folderJson(service, folder),
+            'plaintextDurationMinutes':
+                service.defaultPlaintextDuration.inMinutes,
+          };
+        }
+        try {
+          await service.mountFolder(folderId);
+          return _folderJson(service, folder);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
+      },
+    ),
+    CtlCommand(
+      descriptor: CtlCommandDescriptor(
+        name: 'vault.folders.lock',
+        domain: 'vault',
+        action: 'folders.lock',
+        summary: '立即结束明文阶段，强制落盘加密并删除明文工作目录',
+        params: _schema(<String, Object?>{
+          'folderId': _str(),
+          'positional': _pos(),
+        }),
+        risk: CtlRisk.write,
+        requiresUnlock: _unlock,
+        requiresAccount: _account,
+        requiresVaultGrant: _grant,
+        supportsDryRun: true,
+      ),
+      handler: (context) async {
+        final folderId = _argument(context, 'folderId', 0);
+        final service = folders();
+        final folder = service.folderById(folderId);
+        if (folder == null) {
+          throw CtlException(CtlErrorCodes.notFound, '文件夹凭据不存在：$folderId');
+        }
+        if (context.dryRun) {
+          return <String, Object?>{
+            'dryRun': true,
+            'folder': _folderJson(service, folder),
+          };
+        }
+        try {
+          await service.lockFolder(folderId);
+          final updated = service.folderById(folderId);
+          return updated == null
+              ? <String, Object?>{'locked': folderId}
+              : _folderJson(service, updated);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
+      },
+    ),
+    CtlCommand(
+      descriptor: CtlCommandDescriptor(
         name: 'vault.folders.putFile',
         domain: 'vault',
         action: 'folders.putFile',
@@ -277,6 +369,7 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
         }
         try {
           final service = folders();
+          _requirePlaintext(service, folderId);
           await service.putFile(
             folderId,
             sourcePath,
@@ -317,10 +410,15 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
         if (service.folderById(folderId) == null) {
           throw CtlException(CtlErrorCodes.notFound, '文件夹凭据不存在：$folderId');
         }
-        return <String, Object?>{
-          'folderId': folderId,
-          'files': service.listFiles(folderId),
-        };
+        try {
+          _requirePlaintext(service, folderId);
+          return <String, Object?>{
+            'folderId': folderId,
+            'files': service.listFiles(folderId),
+          };
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
       },
     ),
     CtlCommand(
@@ -348,7 +446,9 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
         final relativePath = _argument(context, 'relativePath', 1);
         final out = context.stringArg('out')?.trim() ?? '';
         try {
-          final bytes = await folders().exportFile(folderId, relativePath, out);
+          final service = folders();
+          _requirePlaintext(service, folderId);
+          final bytes = await service.exportFile(folderId, relativePath, out);
           return <String, Object?>{
             'folderId': folderId,
             'path': relativePath,

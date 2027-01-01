@@ -55,7 +55,7 @@ Future<bool> pickAndImportVaultFolder(
   try {
     await service.importDirectory(picked, name: trimmed);
     if (context.mounted) {
-      context.showAppMessage('已导入文件夹凭据');
+      context.showAppMessage('已导入文件夹凭据（保持加密，需要时再进入明文阶段）');
     }
     return true;
   } catch (error, stackTrace) {
