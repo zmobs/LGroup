@@ -77,11 +77,13 @@ class NetworkChannelsPanel extends StatelessWidget {
         final hub = supervisor.hubStatusProvider != null && hubRaw is Map
             ? Map<String, Object?>.from(hubRaw)
             : null;
-        final hubAlive = hub?['alive'] == true;
-        final hubId = '${hub?['hubId'] ?? ''}'.trim();
         final hubError = '${hub?['lastError'] ?? ''}'.trim();
         final hubPeersRaw = hub?['peers'];
         final hubPeerCount = hubPeersRaw is List ? hubPeersRaw.length : 0;
+        final hubSummary = <String>[
+          if (hubPeerCount > 0) '$hubPeerCount 条链路',
+          if (hubError.isNotEmpty) hubError,
+        ].join(' · ');
         return Container(
           margin: margin,
           padding: const EdgeInsets.symmetric(
@@ -126,7 +128,7 @@ class NetworkChannelsPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              if (hub != null)
+              if (hub != null && hubSummary.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Row(
@@ -134,17 +136,14 @@ class NetworkChannelsPanel extends StatelessWidget {
                       Icon(
                         Icons.dns_outlined,
                         size: 16,
-                        color: hubAlive
-                            ? AppColors.success(scheme)
+                        color: hubError.isNotEmpty
+                            ? AppColors.danger(scheme)
                             : scheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          '主终端服务 · ${hubAlive ? '运行中' : '未运行'}'
-                          '${hubId.isEmpty ? '' : ' · $hubId'}'
-                          '${hubPeerCount > 0 ? ' · $hubPeerCount 条链路' : ''}'
-                          '${hubError.isEmpty ? '' : '：$hubError'}',
+                          '主终端 Hub · $hubSummary',
                           style: AppTextStyles.small(scheme)
                               .copyWith(height: 1.4),
                         ),

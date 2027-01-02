@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:lgroup_hub_core/hub_core.dart';
 
+import '../chat/chat_credentials_store.dart';
+import 'hub_relay_defaults.dart';
+
 /// 读取 `<数据目录>/config.json` 或上一级 `config.json` 的 `hub` 区块。
 ///
 /// 解析规则与桌面 `readHubConfigForDataDirectory` 一致：读失败/不存在返回空表。
@@ -139,6 +142,62 @@ List<String> buildHubServeConfigArgs(Map<String, dynamic> hubConfig) {
   ];
 }
 
+/// 未显式配置 `hub.relay` 时，用主终端终端凭据补齐 relay 地址与令牌。
+///
+/// 只读本地 `chat/credentials.json`；文件不存在或解不开时原样返回，
+/// 不阻断 Hub 冷启动。
+Future<Map<String, dynamic>> withHubRelayDefaults(
+  Directory dataDirectory,
+  Map<String, dynamic> hubConfig,
+) async {
+  final relay = _mapOf(hubConfig['relay']) ?? _mapOf(hubConfig['relayConfig']);
+  final hasRelayUrl =
+      _firstString(<Object?>[
+        hubConfig['relayUrl'],
+        hubConfig['relay_url'],
+        hubConfig['relayEndpoint'],
+        relay?['url'],
+        relay?['endpoint'],
+        relay?['wsUrl'],
+      ]) !=
+      null;
+  final hasRelayToken =
+      _firstString(<Object?>[
+        hubConfig['relayToken'],
+        hubConfig['relay_token'],
+        relay?['token'],
+      ]) !=
+      null;
+  if (hasRelayUrl && hasRelayToken) {
+    return hubConfig;
+  }
+  try {
+    final credentials = await ChatCredentialsStore(dataDirectory).read();
+    if (credentials == null) {
+      return hubConfig;
+    }
+    final next = Map<String, dynamic>.from(hubConfig);
+    final nextRelay = Map<String, dynamic>.from(
+      relay ?? const <String, dynamic>{},
+    );
+    if (!hasRelayUrl) {
+      final url = hubRelayUrlForServerUrl(credentials.serverUrl);
+      if (url != null && url.trim().isNotEmpty) {
+        nextRelay['url'] = url;
+      }
+    }
+    if (!hasRelayToken && credentials.token.trim().isNotEmpty) {
+      nextRelay['token'] = credentials.token.trim();
+    }
+    if (nextRelay.isNotEmpty) {
+      next['relay'] = nextRelay;
+    }
+    return next;
+  } on Object {
+    return hubConfig;
+  }
+}
+
 String? _firstString(List<Object?> candidates) {
   for (final candidate in candidates) {
     if (candidate is String && candidate.trim().isNotEmpty) {
@@ -223,7 +282,8 @@ class HubProcessLauncher {
     var configArgs = const <String>[];
     try {
       final hubConfig = await readHubConfigForLauncher(dataDirectory);
-      configArgs = buildHubServeConfigArgs(hubConfig);
+      final effective = await withHubRelayDefaults(dataDirectory, hubConfig);
+      configArgs = buildHubServeConfigArgs(effective);
     } on Object {
       configArgs = const <String>[];
     }

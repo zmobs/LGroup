@@ -36,6 +36,7 @@ import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_relay_defaults.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
@@ -1580,8 +1581,21 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     await _showSlotActions(_slotById(fresh.id) ?? fresh);
   }
 
-  HubPairResolution _resolveHubPairing(HubPairingController hub) {
+  HubPairResolution _resolveHubPairing(
+    HubPairingController hub, {
+    String relayUrlDefault = '',
+    String relayTokenDefault = '',
+  }) {
     final hubChat = hub is HubChatController ? hub : null;
+    final credentials = _credentials;
+    final fallbackRelayUrl = relayUrlDefault.trim().isNotEmpty
+        ? relayUrlDefault.trim()
+        : (credentials == null
+              ? ''
+              : hubRelayUrlForServerUrl(credentials.serverUrl) ?? '');
+    final fallbackRelayToken = relayTokenDefault.trim().isNotEmpty
+        ? relayTokenDefault.trim()
+        : (credentials?.token.trim() ?? '');
     return resolveHubPairOptions(
       connected: hub.isConnected,
       hubId: hub.hubId,
@@ -1589,6 +1603,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       hubKeyId: hub.hubKeyId,
       hubStatus: hubChat?.hubStatus,
       hubConfig: _hubConfig,
+      defaultRelayUrl: fallbackRelayUrl,
+      defaultRelayToken: fallbackRelayToken,
     );
   }
 
@@ -1719,7 +1735,17 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           return;
         }
       }
-      final options = resolution.options!;
+      // 已登录时用主终端终端凭据补齐 relay 地址/令牌，Hub 分身才能跨网 join。
+      final effectiveResolution = _resolveHubPairing(
+        hub,
+        relayUrlDefault: hubRelayUrlForServerUrl(serverUrl) ?? '',
+        relayTokenDefault: terminal.token,
+      );
+      if (!effectiveResolution.isReady) {
+        context.showAppMessage(effectiveResolution.guidance);
+        return;
+      }
+      final options = effectiveResolution.options!;
       final platform = '${satellite['platform'] ?? ''}'.trim();
       final arch = '${satellite['arch'] ?? ''}'.trim();
       final String command;
@@ -4360,9 +4386,8 @@ class _HubSatelliteTileState extends State<_HubSatelliteTile> {
               Text(
                 '在目标分身设备上用浏览器打开安装页，可复制安装命令、粘贴终端输出上报失败信息。',
                 key: ValueKey<String>('hub-satellite-page-hint-$id'),
-                style: AppTextStyles.small(scheme).copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyles.small(scheme)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
             ] else ...<Widget>[
               Container(

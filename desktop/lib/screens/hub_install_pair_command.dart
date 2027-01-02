@@ -239,6 +239,8 @@ HubPairResolution resolveHubPairOptions({
   String hubKeyId = '',
   Map<String, dynamic>? hubStatus,
   Map<String, dynamic>? hubConfig,
+  String defaultRelayUrl = '',
+  String defaultRelayToken = '',
 }) {
   if (!connected) {
     return const HubPairResolution.unavailable(kHubNotRunningGuidance);
@@ -285,6 +287,7 @@ HubPairResolution resolveHubPairOptions({
             relayConfig?['url'],
             relayConfig?['endpoint'],
             relayConfig?['wsUrl'],
+            defaultRelayUrl,
           ]) ??
           '',
       relayToken:
@@ -293,6 +296,7 @@ HubPairResolution resolveHubPairOptions({
             config['relay_token'],
             status['relayToken'],
             relayConfig?['token'],
+            defaultRelayToken,
           ]) ??
           '',
       backupEnabled:

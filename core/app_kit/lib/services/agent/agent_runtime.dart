@@ -320,6 +320,11 @@ class AgentRuntime {
   Timer? _daemonWatch;
   Map<String, dynamic> _daemonStatus = const <String, dynamic>{};
 
+  /// 是否 Hub 模式分身：本机存在 `hub/pin.json`，或 daemon 状态带 `hub` 区块。
+  bool _hubSatellite = false;
+
+  bool get isHubSatellite => _hubSatellite;
+
   /// 常驻代理还没启动时的空任务列表，让界面无需判空。
   final ValueNotifier<List<AgentTaskRecord>> _emptyTasks =
       ValueNotifier<List<AgentTaskRecord>>(const <AgentTaskRecord>[]);
@@ -382,6 +387,7 @@ class AgentRuntime {
     }
     _started = true;
     await dataDirectory.create(recursive: true);
+    _hubSatellite = await _detectHubSatellite();
 
     // 工程数据目录独立建；脚本入口与构建日志全部写在 agent 目录内。
     await projectDataDirectory.create(recursive: true);
@@ -549,6 +555,21 @@ class AgentRuntime {
     );
   }
 
+  /// 判断当前分身是否走 Hub 模式：安装脚本在 Hub 模式写入 `hub/pin.json`，
+  /// daemon 状态里也会带 `hub` 区块。
+  Future<bool> _detectHubSatellite() async {
+    try {
+      final pin = File(p.join(dataDirectory.path, 'hub', 'pin.json'));
+      if (await pin.exists()) {
+        return true;
+      }
+    } on Object {
+      // 路径读取失败时退回 daemon 状态判断。
+    }
+    final hub = _daemonStatus['hub'];
+    return hub is Map;
+  }
+
   /// 启动周期性 daemon 探测（内嵌执行与收敛形态共用）。
   void _startDaemonWatch() {
     _daemonWatch?.cancel();
@@ -623,6 +644,9 @@ class AgentRuntime {
     try {
       _daemonStatus = await daemon.status();
       _daemonTasks.value = await daemon.tasks(limit: 20);
+      if (!_hubSatellite && _daemonStatus['hub'] is Map) {
+        _hubSatellite = true;
+      }
     } catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Agent',

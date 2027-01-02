@@ -26,6 +26,7 @@ import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
 import '../capability_docs_page.dart';
 import '../chat_page.dart';
 import 'agent_pairing_view.dart';
+import 'hub_satellite_view.dart';
 
 /// 分身端的唯一界面：左侧栏只有「分身对话」一个入口。
 ///
@@ -160,6 +161,9 @@ class _AgentShellState extends State<_AgentShell> {
     }
     final active = _selected == id;
     return switch (id) {
+      NavSectionId.cloud when widget.runtime.isHubSatellite => HubSatelliteView(
+        runtime: widget.runtime,
+      ),
       NavSectionId.cloud => ChatPage(
         // 配对成功后凭据才出现，靠 epoch 重建本页让它重新读凭据进聊天状态。
         key: ValueKey<int>(_credentialEpoch),
