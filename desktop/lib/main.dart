@@ -41,6 +41,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/app_paths.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/custom_vision_point_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
@@ -704,6 +705,11 @@ Future<void> _bootstrap(List<String> args) async {
   );
   DashboardService.instance.attachVision(vision);
   await vision.start();
+  await CustomVisionPointService.instance.attach(
+    vision: vision,
+    dataDirectory: paths.dataDirectory,
+    allowExecution: canExecuteVision,
+  );
   // 日历数据更新后（本机数据包替换或分发同步落地）立即重算下一次触发，
   // 并补采工作日观测点，避免大盘等到下一个周期才看到新版本。
   workday.addListener(() {

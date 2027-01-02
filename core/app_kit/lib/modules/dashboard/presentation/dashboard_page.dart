@@ -209,8 +209,8 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          '已注册观测点由千里眼统一采集，格子展示名称与任务来源；'
-          '点击格子查看全部指标。',
+          '已注册观测点由千里眼统一采集，方块展示名称与状态；'
+          '点击方块查看全部指标，点「新建观测点」可用一句话创建。',
           style: TextStyle(
             fontSize: AppTextSizes.caption,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
