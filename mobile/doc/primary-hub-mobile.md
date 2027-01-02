@@ -42,7 +42,7 @@
   - 离线只读缓存：新增 `HubClientCachePure.ets`（schema 版本、消息/主题白名单裁剪、字节/数量上限、序列化/校验、TTL、危险 URL 去参）与 `HubClientCache.ets`（`<filesDir>/hub_client_cache/`，按 `hubId` 哈希命名空间隔离，`active.json` 指针损坏回退扫描最新有效快照，临时文件+rename 原子写，损坏/过期自动清理）。正常连接时把最近主题列表、大厅/各主题最近消息（含附件元数据、卡片、交互/确认/进度摘要）缓存到本地，不写入任何密钥、token、设备身份或 Hub 配置凭据；Hub 不可达时从缓存恢复聊天记录与主题，顶部展示「只读缓存 / 未连接主终端」与缓存时间及「重连主终端」入口，禁用发送/上传/确认/交互回答/离线附件下载等写操作，只读查看缓存主题；恢复连接后先拉取权威主题与历史并覆盖刷新缓存。设置页提供「清除离线缓存」；退出登录 `clearAll()`，切换 Hub/切换接入模式时清理旧 Hub 缓存并重置内存状态。
   - 附件缓存回收：下载/上传缓存登记到 `HubBlobClient` 的 LRU（256 MiB / 64 项上限），超限淘汰最久未用文件并删除沙箱文件，经 `onCacheEvicted` 清理 `Index` 的本地路径映射并把卡片回退为「缓存已清理，点击重新下载」；`cachedPath`/命中缓存会刷新使用时间。
   - 主题/历史分页：切换大厅/主题时重置并请求；历史按消息 `id` 合并、按 `seq` 排序；有更早消息时显示「加载更早消息」按 `before=最旧seq` 向前分页；断线重连后按 `afterSeq=最后已知seq` 增量补拉并循环到 `hasMore=false`；链路关闭时进行中的下载/上传失败并回显到卡片/错误区。
-  - 保留云端模式：`云端 Room（兼容）` 的登录、`DbLink` chat/agent、云端附件、确认响应与历史逻辑未改。
+  - 已移除旧云端 Room 兼容模式：接入模式固定为 Primary Hub，删除了云端 `DbLink` / `DbAgent` 聊天与执行连接、旧云端聊天/附件/确认分支和「云端 Room（兼容）」选择入口；账号登录（`DbHttp.login/provision`）与 Hub 客户端 LAN/relay 链路保留，登录凭证继续服务 Hub relay 鉴权。
 - 修改 `net/DbSocket.ets`：保持既有 `connect(url, headers?)` 支持 relay 鉴权 header。
 
 ### 1.2 HarmonyOS 加密 API 选型

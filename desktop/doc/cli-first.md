@@ -68,18 +68,15 @@ LGroup 主终端（primary）进程
 | diary | `diary.list`、`diary.get`、`diary.search`、`diary.topics.list`、`diary.tags.list` | 只读；需解锁 | `DiaryRepository`、`DiarySearchService`、`DiaryTopicRepository`、`DiaryTagRepository` |
 | diary | `diary.save`、`diary.topics.create` | 写入；需解锁；支持 dry-run | 同上 |
 | tasks | `tasks.list`、`tasks.show` | 只读 | `TaskCenterService` |
-| backup | `backup.status`、`backup.list` | 只读；需解锁 | `BackupService` |
+| backup | `backup.status`、`backup.list`、`backup.pending` | 只读；需解锁 | `BackupService` |
 | backup | `backup.run` | 写入；需解锁；支持 dry-run | `BackupService.syncNow` |
 | settings | `settings.get` | 只读 | `AppConfig`（安全项：themeMode / dataDirectory / workspaceDirectory / filesDirectory / editorFontSize / showLineNumbers / fileAssociationEnabled / textFileExtensions） |
 | settings | `settings.set` | 写入；支持 dry-run；不含 dataDirectory 切换与敏感项 | `AppConfig` |
 | hub | `hub.status` | 只读；主终端 Hub 未运行时返回 `not_ready`（提示启动服务） | `HubControlClient` → `hub.status`（状态含 hubKey/peers/tasks/chat） |
-| hub | `hub.sync` | 只读；同上；`--flush` 触发幂等重放 | 组合现有控制命令对账/补拉：`hub.status` + `hub.peers.list` + `hub.link.status` + `hub.devices.list` + `task.list` + `task.confirm.pending`；`--flush` 再调 `task.sweep` 收敛过期项并按在线链路逐 peer 调 `task.redispatch` 重放未终态任务（不新建任务、不改 `hub_core` daemon） |
-| hub | `hub.peers` | 只读；同上 | `hub.peers.list`（pin，可 `--includeRevoked`）+ `hub.link.status`（在线链路） |
-| hub | `hub.pair` | 写入（`--yes`）；同上 | `hub.peers.pair`（peerId / kind / publicKey，可选 keyId / name / platform / profile） |
-| hub | `hub.revoke`、`hub.remove` | 高危（`--yes --force`）；同上 | `hub.peers.revoke` / `hub.peers.remove`（撤销或删除 pin 并断开链路） |
-| hub | `hub.devices` | 只读；同上 | `hub.devices.list`（本地设备名册，在线由 HubLink 派生） |
-| hub | `hub.device.upsert` | 写入（`--yes`）；同上 | `hub.device.upsert`（terminalId 必填，可设能力/审批模式/allowWriteAuto 等） |
-| hub | `hub.device.remove` | 高危（`--yes --force`）；同上 | `hub.device.remove`（按 botId 删除名册条目） |
+| hub | `hub.sync` | 只读；同上；`--flush` 触发幂等重放 | 组合现有控制命令对账/补拉：`hub.status` + `hub.satellites.list` + `hub.link.status` + `task.list` + `task.confirm.pending`；`--flush` 再调 `task.sweep` 收敛过期项并按在线链路逐 peer 调 `task.redispatch` 重放未终态任务（不新建任务、不改 `hub_core` daemon） |
+| hub | `hub.satellites` | 只读；同上 | `hub.satellites.list`（Hub 本地分身/设备唯一记录，可 `--includeRevoked`） |
+| hub | `hub.satellite.create` / `hub.satellite.rotate` | 写入（`--yes`）；同上 | `hub.satellites.create`（生成一次性 join code）/ `hub.satellites.rotate`（换 code，旧码立即失效） |
+| hub | `hub.satellite.revoke` / `hub.satellite.restore` / `hub.satellite.remove` | 高危/写入（`--yes`，删除需 `--force`）；同上 | `hub.satellites.revoke` / `hub.satellites.restore` / `hub.satellites.remove`（撤销、恢复或删除分身记录与 pin） |
 | vault | `vault.folders.list`、`vault.folders.listFiles`、`vault.folders.getFile`、`vault.items.list`、`vault.items.show` | 只读；需解锁 + 已登录 + 用户授权令牌；`show --reveal` 还需 `--yes` | `VaultFolderService`、`PasswordRepository` |
 | vault | `vault.folders.create`、`vault.folders.import`、`vault.folders.mount`、`vault.folders.extend`、`vault.folders.lock`、`vault.folders.putFile`、`vault.folders.rename`、`vault.items.add`、`vault.items.update` | 写入（`--yes`）；需解锁 + 已登录 + 读写授权令牌 | 同上 |
 | vault | `vault.folders.remove`、`vault.items.delete` | 高危（`--yes --force`）；支持 dry-run；需读写授权 | 同上 |
@@ -130,7 +127,7 @@ LGroup 主终端（primary）进程
 | vault | vault | ✅ 首版（文件夹/密码凭据读写，需登录 + 授权管理页签发令牌；旧 keypass 只读模型保留） |
 | cliAccess（授权管理） | vault | ✅ 授权管理页（生成/查看/撤销敏感 CLI 授权 + 旧 keypass 集中管理） |
 
-> `hub` 域（`hub.status` / `hub.sync` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove` / `hub.devices` / `hub.device.upsert` / `hub.device.remove`）是主终端中心化基础设施的 CLI 入口，不绑定单个导航分区；后续按 §10 补 `hub.backup` 与任务管理命令。
+> `hub` 域（`hub.status` / `hub.sync` / `hub.satellites` / `hub.satellite.*` / `hub.backup.*`）是主终端中心化基础设施的 CLI 入口，不绑定单个导航分区；旧 `hub.peers.*` / `hub.pair` / `hub.devices.*` 命令入口已移除。
 
 P2/P3 待补项还包括：`settings` 敏感项（LLM 密钥用 `--value-stdin`、账号登出、切数据目录）、`debug.llmTraces`、`doctor` 的 SQLite/插件锁/任务心跳等深度检查、`reminders` 通知 dismiss/update/投递偏好/条件规则、`tasks` cancel/retry/automation、`backup` verify/restore。
 

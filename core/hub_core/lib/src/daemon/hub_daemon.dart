@@ -19,7 +19,6 @@ import '../link/hub_handshake.dart';
 import '../link/hub_keys.dart';
 import '../link/hub_lan_link.dart';
 import '../link/hub_link_manager.dart';
-import '../link/hub_pairing_service.dart';
 import '../link/hub_peer_store.dart';
 import '../link/hub_relay_link.dart';
 import '../link/hub_link_session.dart';
@@ -101,10 +100,6 @@ class HubDaemon {
     this.backupBatchSize = 100,
     this.backupKeyProtection = HubBackupKeyProtection.file,
     this.backupKeyPassphrase,
-    this.pairingEndpoint,
-    this.pairingHeaders = const <String, dynamic>{},
-    this.pairingHubName = '',
-    this.pairingPollInterval = const Duration(seconds: 2),
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -155,12 +150,6 @@ class HubDaemon {
   /// 备份密钥保护方式（默认兼容旧版明文 0600 文件；可选 dpapi / passphrase）。
   final HubBackupKeyProtection backupKeyProtection;
   final String? backupKeyPassphrase;
-
-  /// 一次性配对码会合端点（lg-server 基址；为 null 时配对码命令不可用）。
-  final Uri? pairingEndpoint;
-  final Map<String, dynamic> pairingHeaders;
-  final String pairingHubName;
-  final Duration pairingPollInterval;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -187,7 +176,6 @@ class HubDaemon {
   HubBlobTransferService? _blobService;
   HubBlobStagingClient? _blobStagingClient;
   HubBackupService? _backupService;
-  HubPairingService? _pairingService;
   final Map<String, Map<String, String>> _blobUploadMeta =
       <String, Map<String, String>>{};
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
@@ -219,9 +207,8 @@ class HubDaemon {
     'hub.host.handoff.cancel',
     'hub.host.export',
     'hub.host.verify',
-    'hub.peers.list',
+    'hub.satellites.list',
     'hub.link.status',
-    'hub.devices.list',
     'hub.backup.status',
     'hub.backup.verify',
     'task.list',
@@ -291,9 +278,6 @@ class HubDaemon {
 
   /// 可选加密备份服务（默认关闭时为 null）。
   HubBackupService? get backupService => _backupService;
-
-  /// 一次性配对码会合客户端（未配置端点时为 null）。
-  HubPairingService? get pairingService => _pairingService;
 
   /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
   HubLanInboundServer? get lanInboundServer => _lanInboundServer;
@@ -461,7 +445,6 @@ class HubDaemon {
     HubBlobStagingClient? blobStagingClient;
     HubBackupService? backupService;
     HubBackupClient? backupClient;
-    HubPairingService? pairingService;
     StreamSubscription<HubLinkFrame>? linkFrames;
     StreamSubscription<Map<String, dynamic>>? linkEvents;
     Timer? sweepTimer;
@@ -984,20 +967,6 @@ class HubDaemon {
               'attachments=$enableBackupAttachments',
         );
       }
-      if (pairingEndpoint != null) {
-        pairingService = HubPairingService(
-          endpoint: pairingEndpoint!,
-          headers: pairingHeaders,
-          peerStore: peerStore,
-          hubId: identity.hubId,
-          hubKey: identityKeys.signingPublicKeyBase64,
-          hubKeyId: identityKeys.keyId,
-          hubName: pairingHubName,
-          clock: _clock,
-          pollInterval: pairingPollInterval,
-        );
-        logger.info('HubPairing', '已启用一次性配对码会合：$pairingEndpoint');
-      }
       clientFrameDispatcher = HubClientFrameDispatcher(
         linkManager: linkManager,
         chatRuntime: chatRuntimeCandidate,
@@ -1060,7 +1029,6 @@ class HubDaemon {
       _blobService = blobService;
       _blobStagingClient = blobStagingClient;
       _backupService = backupService;
-      _pairingService = pairingService;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
@@ -1183,11 +1151,9 @@ class HubDaemon {
       _blobService = null;
       blobStagingClient?.dispose();
       backupService?.dispose();
-      pairingService?.dispose();
       blobStagingClient = null;
       _blobStagingClient = null;
       _backupService = null;
-      _pairingService = null;
       _linkFrameSubscription = null;
       _linkEventSubscription = null;
       _startedAt = null;
@@ -1289,7 +1255,6 @@ class HubDaemon {
     final relayConnector = _relayConnector;
     final blobStagingClient = _blobStagingClient;
     final backupService = _backupService;
-    final pairingService = _pairingService;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -1318,7 +1283,6 @@ class HubDaemon {
     _blobService = null;
     _blobStagingClient = null;
     _backupService = null;
-    _pairingService = null;
     _linkFrameSubscription = null;
     _linkEventSubscription = null;
     _taskSweepTimer = null;
@@ -1327,7 +1291,6 @@ class HubDaemon {
     sweepTimer?.cancel();
     blobStagingClient?.dispose();
     backupService?.dispose();
-    pairingService?.dispose();
     try {
       await lanConnector?.stop();
     } on Object catch (error) {
@@ -1489,10 +1452,6 @@ class HubDaemon {
         return _guardTask(() => _cmdHostHandoffCancel());
       case 'hub.shutdown':
         return <String, dynamic>{'stopping': true};
-      case 'hub.peers.list':
-        return _guardTask(() => _cmdPeersList(invoke.args));
-      case 'hub.peers.pair':
-        return _guardTask(() => _cmdPeersPair(invoke.args));
       case 'hub.satellites.list':
         return _guardTask(() => _cmdSatellitesList(invoke.args));
       case 'hub.satellites.create':
@@ -1532,12 +1491,6 @@ class HubDaemon {
         return _guardTask(() => _cmdAttachmentBlobGetBegin(invoke.args));
       case 'attachment.blob.get.ack':
         return _guardTask(() => _cmdAttachmentBlobGetAck(invoke.args));
-      case 'hub.devices.list':
-        return _guardTask(() => _cmdDevicesList());
-      case 'hub.device.upsert':
-        return _guardTask(() => _cmdDeviceUpsert(invoke.args));
-      case 'hub.device.remove':
-        return _guardTask(() => _cmdDeviceRemove(invoke.args));
       case 'hub.backup.status':
         return _guardTask(() => _cmdBackupStatus());
     }
@@ -1549,16 +1502,6 @@ class HubDaemon {
         asyncHandler = () => _cmdHostImport(invoke.args);
       case 'hub.host.verify':
         asyncHandler = () => _cmdHostVerify(invoke.args);
-      case 'hub.pair.code':
-        asyncHandler = () => _cmdPairCode(invoke.args);
-      case 'hub.pair.status':
-        asyncHandler = () => _cmdPairStatus(invoke.args);
-      case 'hub.pair.cancel':
-        asyncHandler = () => _cmdPairCancel();
-      case 'hub.peers.revoke':
-        asyncHandler = () => _cmdPeersRevoke(invoke.args);
-      case 'hub.peers.remove':
-        asyncHandler = () => _cmdPeersRemove(invoke.args);
       case 'hub.satellites.revoke':
         asyncHandler = () => _cmdSatellitesRevoke(invoke.args);
       case 'hub.satellites.remove':
@@ -2043,99 +1986,7 @@ class HubDaemon {
     );
   }
 
-  // ---- 配对信任 / 链路 / 任务控制命令 ----
-
-  Map<String, dynamic> _cmdPeersList(Map<String, dynamic> args) {
-    final store = _peerStore;
-    if (store == null) {
-      throw const HubControlException(
-        'not_running',
-        '主终端服务正在停止',
-        statusCode: 503,
-      );
-    }
-    final includeRevoked = _bool(args, 'includeRevoked');
-    return <String, dynamic>{
-      'peers': <Map<String, dynamic>>[
-        for (final peer in store.list(includeRevoked: includeRevoked))
-          peer.toJson(),
-      ],
-    };
-  }
-
-  Map<String, dynamic> _cmdPeersPair(Map<String, dynamic> args) {
-    final store = _peerStore;
-    if (store == null) {
-      throw const HubControlException(
-        'not_running',
-        '主终端服务正在停止',
-        statusCode: 503,
-      );
-    }
-    final peerId = _str(args, 'peerId');
-    final kind = _str(args, 'kind');
-    final publicKey = _str(args, 'publicKey');
-    if (peerId.isEmpty || kind.isEmpty || publicKey.isEmpty) {
-      throw const HubControlException(
-        'invalid_args',
-        '配对需要 peerId / kind / publicKey',
-      );
-    }
-    final peer = store.pair(
-      peerId: peerId,
-      kind: kind,
-      publicKey: publicKey,
-      keyId: _str(args, 'keyId'),
-      name: _str(args, 'name'),
-      platform: _str(args, 'platform'),
-      profile: _map(args['profile']) ?? const <String, dynamic>{},
-    );
-    return <String, dynamic>{'peer': peer.toJson()};
-  }
-
-  Future<Map<String, dynamic>> _cmdPeersRevoke(
-    Map<String, dynamic> args,
-  ) async {
-    final store = _peerStore;
-    if (store == null) {
-      throw const HubControlException(
-        'not_running',
-        '主终端服务正在停止',
-        statusCode: 503,
-      );
-    }
-    final peerId = _str(args, 'peerId');
-    if (peerId.isEmpty) {
-      throw const HubControlException('invalid_args', '缺少 peerId');
-    }
-    final revoked = store.revoke(peerId);
-    if (revoked) {
-      await _linkManager?.removePeer(peerId);
-    }
-    return <String, dynamic>{'revoked': revoked};
-  }
-
-  Future<Map<String, dynamic>> _cmdPeersRemove(
-    Map<String, dynamic> args,
-  ) async {
-    final store = _peerStore;
-    if (store == null) {
-      throw const HubControlException(
-        'not_running',
-        '主终端服务正在停止',
-        statusCode: 503,
-      );
-    }
-    final peerId = _str(args, 'peerId');
-    if (peerId.isEmpty) {
-      throw const HubControlException('invalid_args', '缺少 peerId');
-    }
-    final removed = store.remove(peerId);
-    if (removed) {
-      await _linkManager?.removePeer(peerId);
-    }
-    return <String, dynamic>{'removed': removed};
-  }
+  // ---- 分身 / 链路 / 任务控制命令 ----
 
   HubSatelliteStore _requireSatelliteStore() {
     final store = _satelliteStore;
@@ -2183,6 +2034,11 @@ class HubDaemon {
       }
       rows.add(<String, dynamic>{
         ...satellite.toJson(),
+        if (device != null)
+          ...device.toStatusJson(
+            online: online,
+            transports: <String>[for (final t in transports) t.name],
+          ),
         'name': device?.name ?? peer?.name ?? satellite.label,
         'version': device?.version ?? '',
         'state': state,
@@ -2366,46 +2222,6 @@ class HubDaemon {
       runtimePolicy: device.runtimePolicy,
       dialogDefaultEngine: device.dialogDefaultEngine,
     );
-  }
-
-  HubPairingService _requirePairingService() {
-    final service = _pairingService;
-    if (service == null) {
-      throw const HubControlException(
-        'pairing_unavailable',
-        '未配置一次性配对码会合端点（启动 Hub 时传 --pair-api-url / --pair-api-token）',
-      );
-    }
-    return service;
-  }
-
-  Future<Map<String, dynamic>> _cmdPairCode(Map<String, dynamic> args) async {
-    final service = _requirePairingService();
-    final hubName = _str(args, 'hubName');
-    try {
-      final session = await service.createCode(
-        hubName: hubName.trim().isEmpty ? null : hubName.trim(),
-      );
-      return session.toJson();
-    } on HubPairingException catch (error) {
-      throw HubControlException(error.code, error.message);
-    }
-  }
-
-  Future<Map<String, dynamic>> _cmdPairStatus(Map<String, dynamic> args) async {
-    final service = _requirePairingService();
-    final code = _str(args, 'code');
-    try {
-      return await service.statusForCode(code);
-    } on HubPairingException catch (error) {
-      throw HubControlException(error.code, error.message);
-    }
-  }
-
-  Future<Map<String, dynamic>> _cmdPairCancel() async {
-    final service = _requirePairingService();
-    final cancelled = service.cancel();
-    return <String, dynamic>{'cancelled': cancelled};
   }
 
   Map<String, dynamic> _cmdLinkStatus() => <String, dynamic>{
@@ -2755,82 +2571,6 @@ class HubDaemon {
   Map<String, dynamic> _cmdRunSweep() {
     final engine = _requireRunEngine();
     return engine.sweepExpired().toJson();
-  }
-
-  HubDeviceStore _requireDeviceStore() {
-    final store = _deviceStore;
-    if (store == null) {
-      throw const HubControlException(
-        'not_running',
-        '主终端服务正在停止',
-        statusCode: 503,
-      );
-    }
-    return store;
-  }
-
-  Map<String, dynamic> _cmdDevicesList() {
-    final store = _requireDeviceStore();
-    final links = _linkManager;
-    return <String, dynamic>{
-      'devices': <Map<String, dynamic>>[
-        for (final device in store.listDevices())
-          device.toStatusJson(
-            online: links?.isOnline(device.terminalId) ?? false,
-            transports: <String>[
-              for (final transport
-                  in links?.transportsFor(device.terminalId) ??
-                      const <HubLinkTransport>[])
-                transport.name,
-            ],
-          ),
-      ],
-    };
-  }
-
-  Map<String, dynamic> _cmdDeviceUpsert(Map<String, dynamic> args) {
-    final store = _requireDeviceStore();
-    final botId = _str(args, 'botId');
-    final terminalId = _str(args, 'terminalId');
-    final name = _str(args, 'name');
-    if (terminalId.isEmpty) {
-      throw const HubControlException('invalid_args', '缺少 terminalId');
-    }
-    final rawSpecs = args['capabilitySpecs'];
-    final rawApps = args['apps'];
-    final device = store.upsertDevice(
-      botId: botId.isEmpty ? 'bot_$terminalId' : botId,
-      terminalId: terminalId,
-      name: name.isEmpty ? terminalId : name,
-      slotId: _str(args, 'slotId'),
-      platform: _str(args, 'platform'),
-      kind: _str(args, 'kind', fallback: 'satellite'),
-      version: _str(args, 'version'),
-      capabilities: _stringList(args['capabilities']),
-      writeCapabilities: _stringList(args['writeCapabilities']),
-      capabilitySpecs: rawSpecs is List
-          ? List<dynamic>.of(rawSpecs)
-          : const <dynamic>[],
-      apps: rawApps is List ? List<dynamic>.of(rawApps) : const <dynamic>[],
-      approvalMode: _str(args, 'approvalMode', fallback: 'confirm'),
-      allowWriteAuto: _bool(args, 'allowWriteAuto'),
-      allowMediumAuto: _bool(args, 'allowMediumAuto'),
-      runtimePolicy: _map(args['runtimePolicy']) ?? const <String, dynamic>{},
-      dialogDefaultEngine: _str(args, 'dialogDefaultEngine'),
-      lastSeenAtMs: args['lastSeenAt'] is num
-          ? (args['lastSeenAt'] as num).toInt()
-          : null,
-    );
-    return <String, dynamic>{'device': device.toJson()};
-  }
-
-  Map<String, dynamic> _cmdDeviceRemove(Map<String, dynamic> args) {
-    final store = _requireDeviceStore();
-    final botId = _str(args, 'botId');
-    if (botId.isEmpty) {
-      throw const HubControlException('invalid_args', '缺少 botId');
-    }
-    return <String, dynamic>{'removed': store.removeDevice(botId)};
   }
 
   HubAttachmentStore _requireAttachmentStore() {

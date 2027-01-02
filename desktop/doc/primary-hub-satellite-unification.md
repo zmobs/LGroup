@@ -1,4 +1,4 @@
-# 主终端 Hub 模式：分身 / 设备统一与空白设备安装方案（2027-01）
+﻿# 主终端 Hub 模式：分身 / 设备统一与空白设备安装方案（2027-01）
 
 > 关联：[primary-hub-pairing.md](./primary-hub-pairing.md)、[primary-hub-design.md](./primary-hub-design.md)、[primary-hub-handoff.md](./primary-hub-handoff.md)、[multi-primary-terminal-plan.md](./multi-primary-terminal-plan.md)。
 > 本文是 Hub 模式下「分身实体、设备信任、空白设备安装」的目标架构与实施顺序；落地时若实现与本文有出入，以本文更新后的版式为准。
@@ -88,7 +88,7 @@
 - `hub.satellites.rotate`：换一条 join code（旧码立即失效），用于重新安装 / 换机。
 - `hub.satellites.remove`：删除分身记录，同时删除对应 `devices` 行与 `trusted_peers` pin（可选保留审计）。
 - `hub.satellites.revoke`：撤销信任（保留记录与审计，握手一律拒绝）；`hub.satellites.restore` 恢复。
-- 旧的 `hub.peers.*` / `hub.devices.*` 保留兼容（CLI / 现有设置页可继续用），但桌面 Hub 模式分身页不再直接渲染它们；迁移后同一设备在两边是同一 `deviceId`。
+- 旧 `hub.peers.*` / `hub.devices.*` 控制命令已移除；`hub.satellites.*` 为唯一对外分身记录，`hub.satellites.list` 已合并设备在线 / 传输 / 版本等状态字段。
 
 ## 3. 本地 join 握手协议（hub_core + lg-agent-worker）
 
@@ -113,7 +113,7 @@
   - 跳过云端 WebSocket、日志上传、账号清单同步（或后续经 Hub 代理）；
   - 设备身份统一为 `ensureLocalDeviceId(instance.root, platform)`，与 join / 握手使用同一值；
   - 保留 HubLink、本地能力、Hub 任务帧、runtime。
-- 旧云端模式（非 Hub / 已有配对凭据）保持原行为；`dobuilder-agent hub pair --hub-id/--hub-key` 手动兜底命令保留。
+- 桌面/共享层已固定 Hub 模式，不再保留旧云端 Room 回退；`dobuilder-agent hub pair --hub-id/--hub-key` 手动兜底命令保留。
 
 ## 4. 安装链路（云端只出现一次）
 
@@ -138,7 +138,7 @@
 
 - 新增 `buildHubSatelliteInstallCommand`（`desktop/lib/screens/hub_install_pair_command.dart` 或新文件）：
   - 必填：`serverUrl`、`installCode`、`platform`、`hubId`、`hubKey`、`hubJoinCode`；可选：`arch`、`hubKeyId`、relay/backup/blob；
-  - 旧 `buildHubInstallCommandWithPairing`（云端 6 位码 + hub-id/hub-key）降级为旧云模式/兼容路径，Hub 模式页面不再用。
+  - 旧 `buildHubInstallCommandWithPairing`（云端 6 位码 + hub-id/hub-key）已删除，桌面只保留 Hub 安装命令生成路径。
 - Linux/macOS 的 Hub 卫星改为短链：`HubInstallCodeClient.createHubInstallLink` 申请 `/j/<code>`，命令复用 `buildJoinCommand`；Windows 仍走 `createInstallCode` + `buildHubSatelliteInstallCommand`。
 - 手动兜底 `options.pairCommand()`（`dobuilder-agent hub pair ...`）保留折叠区，说明「仅目标设备已装分身且 Hub 已手动加过该设备公钥时可用」。
 
@@ -150,7 +150,7 @@
 - 新增 `storage/hub_satellite_store.dart`（增删改查、join code 生成/校验/消费、绑定 device/terminal、状态派生）。
 - `link/hub_handshake.dart`：Hub 侧 `peerLookup` 未命中时处理 `join`（校验 + pin + 绑定回调）；peer 侧透传 `join`；`HubLinkSession.forHubInbound` 传入 join handler。
 - `daemon/hub_daemon.dart`：入站/relay 握手接 join handler；控制命令 `hub.satellites.*`；`peers.updated` / `link.changed` 事件保持。
-- `link/hub_pairing_service.dart` 保留但不再是 Hub 模式主路径（可选兼容）。
+- `link/hub_pairing_service.dart` 与 `lg-server` `/api/hub/pair/*` 已移除，Hub 只保留本地 join code 路径。
 - 测试：join 成功/过期/重复用/错公钥/无 code；旧握手回归；状态派生；迁移。
 
 ### 5.2 `lg-agent-worker`
@@ -169,14 +169,14 @@
 
 ### 5.4 `LGroup/desktop`（及 `core/app_kit`）
 
-- Hub 模式终端页（`terminal_platforms_page.dart`）：改读 `hub.satellites.list`，渲染唯一「分身」列表；移除重复的「已配对终端链路」satellite 段与我的临时云席位安装卡；`ui/mobile/cli` peer 放「其他终端」折叠区。
-- `HubChatController`：新增 satellites 的读/写命令封装（create/update/rotate/remove/revoke/restore/list）；`HubPairingController` 保持兼容。
-- `hub_install_pair_command.dart`：新增 Hub 卫星安装命令构建（installCode + hub join code），旧函数保留并标注兼容。
-- `hub_install_code_client.dart`：新增 `createHubInstallLink`（请求 `/api/artifacts/hub-install-link` 并解析 `/j/<code>` 短链）。
+- 终端页（`terminal_platforms_page.dart`）已收敛为 Hub-only：只读 `hub.satellites.*` 渲染唯一「分身」列表；旧云端 `terminal_slots` 席位卡、`PairingService` 发码、预置/新增席位、邀请与旧安装命令 UI 均已删除；`pairing_code_panel.dart` / `enroll_install_panel.dart` / `install_command_panel.dart` / `terminal_slot_editor_dialog.dart` / `terminal_extra_dialog.dart` 已删除。
+- `HubChatController`：实现 `HubSatelliteController`（create/update/rotate/remove/revoke/restore/list）与 `HubDeviceManagementController`，并继续兼容 `HubPairingController`；`hub.satellites.list` 已合并设备状态字段。
+- `hub_install_pair_command.dart`：保留 Hub 卫星安装命令构建（installCode / join code）与 `resolveHubPairOptions`；旧 `buildHubInstallCommandWithPairing` 已删除。
+- `hub_install_code_client.dart`：保留 `createInstallCode` 与 `createHubInstallLink`（请求 `/api/artifacts/hub-install-link` 并解析 `/j/<code>` 短链），旧云端 6 位码配对方法已删除。
 - `HubProcessLauncher` / `hub_cli.dart`：Hub 启动读取或接收 `<数据目录>/config.json` 的 `hub` 区块（relay/backup/blob），与设备下发的环境变量一致。
-- `HubDevicePanel`：不再作为独立「设备名册」块展示；其审批策略/移除能力并入分身列表的操作或详情（高级信任管理可保留在设置页但数据同源）。
-- `lgctl`：新增 `satellite.list/create/update/rotate/remove/revoke/restore` 命令并更新 `ctl_coverage_test`。
-- 测试：terminal page、hub_install_pair_command、HubChatController、goals。
+- `HubDevicePanel`：挂在设置页「主终端配对」Hub 身份卡下方，审批策略/移除能力已并入 `hub.satellites.*` / 设备名册数据源。
+- `lgctl`：`hub.satellites.*` 命令与 `ctl_coverage_test` 同步；旧 `hub.peers.*` / `hub.devices.*` / `hub.pair.*` 命令已移除。
+- 测试：terminal page（Hub-only）、hub_install_pair_command、HubChatController、hub_startup_policy（固定 Hub 策略）、settings_hub（身份卡 + 设备面板）。
 
 ### 5.5 文档与门禁
 
@@ -187,10 +187,10 @@
 ## 6. 迁移与兼容
 
 1. **旧库升级**：启动时按 `devices.terminal_id` + `trusted_peers` 回填 `hub_satellites`（label 取 devices.name，platform 取 devices.platform，状态按在线情况派生；已撤销的保留记录并标 revoked）。已有 `slot_id` 写到 `hub_satellites.id` 或新生成 id 并把 `devices.slot_id` 对齐。
-2. **旧云端模式不动**：非 Hub 模式（移动主终端、云聊天室、旧 6 位 `pairing_codes`、`dobuilder-agent pair`）继续可用。
-3. **旧 Hub 安装命令**：`--hub-id/--hub-key` + 6 位码 + 云端 `pair` 路径保留给旧版本设备/脚本；新 UI 生成新命令。
-4. **旧 Hub 启动方式**：新 join 不依赖 `--pair-api-url/token`，旧 `serve --data-dir` 启动即可工作；relay/backup/blob 参数修正向后兼容。
-5. **回滚**：新 schema/命令/协议字段均增量；回退桌面/服务端/worker 版本时旧路径仍可走（手动 `hub pair` / 云 6 位码）。
+2. **桌面/共享层固定 Hub 模式**：已删除 `hub.enabled` 回退开关、旧云端 Room 运行路径、旧 6 位码/席位安装配对 UI 与 `PairingService` 旧发码方法；账号 / 共享聊天室等可选云端基础设施仍在，但不作为主终端的在线 / 派发权威。
+3. **旧 Hub 安装命令**：桌面已删除旧 `--hub-id/--hub-key` + 6 位码云端 `pair` 命令生成器；仅保留手动 `dobuilder-agent hub pair ...` 兜底展示与新 Hub join code 安装命令。
+4. **旧 Hub 启动方式**：新 join 不依赖 `--pair-api-url/token`，`serve --data-dir` 启动即可工作；旧 `hub.pair.*` 参数与端点已移除。
+5. **回滚**：新 schema/命令/协议字段均增量；桌面回退仅支持恢复本地 `hub.db` 备份 / 升级修复版本，不再提供云端 Room 模式回退。
 
 ## 7. 实施顺序与验收
 
@@ -205,7 +205,7 @@
 ## 8. 明确不在本次范围（后续）
 
 - Hub-only 模式下 worker 的在线升级与云端能力同步（由 Hub 代理产物索引/下载或保留可选云端凭据）：后续阶段设计，不影响安装闭环。
-- Hub 模式与非 Hub 云房间的混合调度 / 双主终端接管：沿用既有设计文档。
+- 双主终端接管等能力：沿用既有设计文档；桌面端固定 Hub 模式，不再提供非 Hub 云房间回退。
 - 手机端 / UI 客户端通过 HubLink join 接入：协议天然支持（`kind=ui|mobile`），本次只做 `satellite` 展示与安装，其余终端保留既有配对路径。
 
 ## 9. 风险与注意

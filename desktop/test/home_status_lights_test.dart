@@ -26,33 +26,7 @@ class _FakeHubController extends ChangeNotifier
   @override
   List<Map<String, dynamic>> get hubPeers => peers;
   @override
-  bool get hubPeersLoaded => true;
-  @override
-  bool get hubPeersLoading => false;
-  @override
-  String? get hubPeersError => null;
-  @override
-  String? get hubPeerActionError => null;
-  @override
   Future<void> connect() async {}
-  @override
-  Future<void> refreshHubPeers({bool includeRevoked = false}) async {}
-  @override
-  Future<Map<String, dynamic>?> pairHubPeer({
-    required String peerId,
-    required String kind,
-    required String publicKey,
-    String keyId = '',
-    String name = '',
-    String platform = '',
-    Map<String, dynamic>? profile,
-  }) async => null;
-  @override
-  Future<bool> revokeHubPeer(String peerId) async => false;
-  @override
-  Future<bool> removeHubPeer(String peerId) async => false;
-  @override
-  void clearHubPeerActionError() {}
 }
 
 void main() {
@@ -100,7 +74,6 @@ void main() {
     onRequestUnlock: () async => true,
     onOpenSettings: () {},
     onOpenVault: () {},
-    onOpenChat: () {},
     onOpenReminders: () {},
     onOpenTasks: () {},
     registry: registry,
@@ -112,7 +85,11 @@ void main() {
       'reminders',
       'tasks',
     ]);
-    expect(groups.statusIndicators.map((item) => item.id), ['llm', 'vault']);
+    expect(groups.statusIndicators.map((item) => item.id), [
+      'llm',
+      'vault',
+      'hub',
+    ]);
     final vault = groups.statusIndicators.firstWhere(
       (item) => item.id == 'vault',
     );
@@ -157,10 +134,8 @@ void main() {
       onRequestUnlock: () async => true,
       onOpenSettings: () {},
       onOpenVault: () {},
-      onOpenChat: () {},
       onOpenReminders: () {},
       onOpenTasks: () {},
-      hubEnabled: true,
       hubController: _FakeHubController(connected: false),
       registry: registry,
     );
@@ -178,10 +153,8 @@ void main() {
       onRequestUnlock: () async => true,
       onOpenSettings: () {},
       onOpenVault: () {},
-      onOpenChat: () {},
       onOpenReminders: () {},
       onOpenTasks: () {},
-      hubEnabled: true,
       hubController: _FakeHubController(
         connected: true,
         peers: <Map<String, dynamic>>[
@@ -203,50 +176,4 @@ void main() {
     expect(up.tooltip, contains('客厅分身 未连接主终端'));
   });
 
-  testWidgets('云端未登录显示中性状态，连接异常显示错误状态', (tester) async {
-    final connection = ValueNotifier<String>('disconnected');
-    final signedIn = ValueNotifier<bool>(false);
-    addTearDown(() {
-      connection.dispose();
-      signedIn.dispose();
-    });
-    registry.register(
-      MetricRegistration(
-        descriptor: const MetricDescriptor(
-          id: MetricIds.cloudConnection,
-          owner: 'cloud',
-          label: '云端连接状态',
-          kind: MetricKind.string,
-        ),
-        read: () => MetricString(connection.value),
-        listenable: connection,
-      ),
-    );
-    registry.register(
-      MetricRegistration(
-        descriptor: const MetricDescriptor(
-          id: MetricIds.accountSignedIn,
-          owner: 'account',
-          label: '账号已登录',
-          kind: MetricKind.boolean,
-        ),
-        read: () => MetricBool(signedIn.value),
-        listenable: signedIn,
-      ),
-    );
-
-    var groups = build();
-    expect(
-      groups.statusIndicators.firstWhere((item) => item.id == 'cloud').status,
-      TopBarStatus.unknown,
-    );
-
-    signedIn.value = true;
-    connection.value = 'error';
-    groups = build();
-    expect(
-      groups.statusIndicators.firstWhere((item) => item.id == 'cloud').status,
-      TopBarStatus.error,
-    );
-  });
 }

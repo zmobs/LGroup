@@ -1,6 +1,8 @@
 # 终端管理：一个入口、一台设备一个实例
 
-> 状态：现行 ｜ 最后更新：2026-12-21 ｜ 适用范围：主力端「终端平台」页（`lib/screens/terminal_platforms_page.dart`）
+> **2027-01 收敛说明**：桌面/共享层已固定 Hub 模式并移除旧云端 Room 回退、旧云端 `terminal_slots` 席位卡、6 位码配对码面板与 `PairingService` 发码/席位接口；当前终端页只维护 Hub 本地分身（`hub.satellites.*`），实现以 [primary-hub-satellite-unification.md](./primary-hub-satellite-unification.md) 为准。本文以下内容仅作 2026-12 历史设计记录。
+>
+> 状态：历史（Hub 收敛前） ｜ 最后更新：2026-12-21 ｜ 适用范围：主力端「终端平台」页（`lib/screens/terminal_platforms_page.dart`）
 > 相关：[cloud-presence.md](./cloud-presence.md)（在线判定）｜[cloud-chat-dispatch-design.md](./cloud-chat-dispatch-design.md)（配对与派发协议）｜[satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md)（产物分发与引导安装）
 > **插件边界**：桌面主终端 / 移动主终端的定义沿用服务端 `primaryKindForPlatform`（windows/macos/linux → desktop，harmonyos/android/ios → mobile）；插件只允许桌面主终端承载，判定口径见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
 

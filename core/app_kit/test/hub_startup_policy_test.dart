@@ -5,23 +5,16 @@ import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 
 void main() {
-  test('Hub 模式不启动旧云端代理、账号聊天驱动、云端监督器与旧 LAN 直连', () {
-    const policy = HubStartupPolicy(hubEnabled: true);
+  test('固定 Hub 模式：使用 Hub 客户端并仅保留可选云端基础设施', () {
+    const policy = HubStartupPolicy();
 
     expect(policy.useHubClient, isTrue);
-    expect(policy.startRemoteBotAgent, isFalse);
-    expect(policy.startAccountChatDriver, isFalse);
-    expect(policy.startLegacyCloudNetworkSupervisor, isFalse);
-    expect(policy.startLegacyLanDirectCoordinator, isFalse);
-    expect(policy.attachCloudChatToAccountStore, isFalse);
-    expect(policy.registerCloudSessionMetrics, isFalse);
-    expect(policy.registerSharedRoomChannel, isFalse);
     // 账号 / 应用市场 / 插件同步仍允许作为可选基础设施运行。
     expect(policy.startOptionalCloudInfra, isTrue);
   });
 
   test('Hub 模式聊天与分身相关分区不因云端账号未登录被阻断', () {
-    const policy = HubStartupPolicy(hubEnabled: true);
+    const policy = HubStartupPolicy();
 
     for (final id in const <NavSectionId>[
       NavSectionId.cloud,
@@ -49,30 +42,6 @@ void main() {
       ),
       isTrue,
     );
-  });
-
-  test('显式 hub.enabled=false 时旧云端模式启动行为不回归', () {
-    const policy = HubStartupPolicy(hubEnabled: false);
-
-    expect(policy.useHubClient, isFalse);
-    expect(policy.startRemoteBotAgent, isTrue);
-    expect(policy.startAccountChatDriver, isTrue);
-    expect(policy.startLegacyCloudNetworkSupervisor, isTrue);
-    expect(policy.startLegacyLanDirectCoordinator, isTrue);
-    expect(policy.attachCloudChatToAccountStore, isTrue);
-    expect(policy.registerCloudSessionMetrics, isTrue);
-    expect(policy.registerSharedRoomChannel, isTrue);
-    expect(policy.startOptionalCloudInfra, isTrue);
-    for (final id in const <NavSectionId>[
-      NavSectionId.cloud,
-      NavSectionId.satelliteDialog,
-      NavSectionId.terminalPlatforms,
-    ]) {
-      expect(
-        policy.sectionRequiresCloudAccount(requiresAccount: true, id: id),
-        isTrue,
-      );
-    }
   });
 
   test('可选云端基础设施不可达只记录错误，不向上抛、不阻塞 Hub', () async {

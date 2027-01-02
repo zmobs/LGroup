@@ -151,7 +151,7 @@ export interface HubFrame {
 }
 
 export class HubConfig {
-  mode: string = 'cloud';
+  mode: string = 'hub';
   hubId: string = '';
   hubPublicKey: string = '';
   hubKeyId: string = '';

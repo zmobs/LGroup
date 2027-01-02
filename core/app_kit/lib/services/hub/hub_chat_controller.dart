@@ -30,7 +30,6 @@ import 'hub_process_launcher.dart';
 class HubChatController extends ChangeNotifier
     implements
         ChatController,
-        HubPairingCodeController,
         HubSatelliteController,
         HubDeviceManagementController {
   HubChatController({
@@ -86,13 +85,6 @@ class HubChatController extends ChangeNotifier
   List<ChatBotDef> _bots = <ChatBotDef>[];
   List<ChatBotDef> _localBots = <ChatBotDef>[];
   List<ChatDeviceStatus> _devices = const <ChatDeviceStatus>[];
-  List<Map<String, dynamic>> _hubPeers = const <Map<String, dynamic>>[];
-  bool _hubPeersLoaded = false;
-  bool _hubPeersLoading = false;
-  bool _hubPeersIncludeRevoked = false;
-  int _hubPeersRevision = 0;
-  String? _hubPeersError;
-  String? _hubPeerActionError;
   List<Map<String, dynamic>> _hubSatellites = const <Map<String, dynamic>>[];
   bool _hubSatellitesLoaded = false;
   bool _hubSatellitesLoading = false;
@@ -100,9 +92,6 @@ class HubChatController extends ChangeNotifier
   int _hubSatellitesRevision = 0;
   String? _hubSatellitesError;
   String? _hubSatelliteActionError;
-  Map<String, dynamic>? _hubPairCode;
-  String? _hubPairError;
-  bool _hubPairBusy = false;
   List<Map<String, dynamic>> _hubDevices = const <Map<String, dynamic>>[];
   bool _hubDevicesLoaded = false;
   bool _hubDevicesLoading = false;
@@ -648,13 +637,15 @@ class HubChatController extends ChangeNotifier
       case 'devices.updated':
         unawaited(_refreshDevices());
       case 'peers.updated':
-        unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
       case 'satellites.updated':
         unawaited(
           refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked),
         );
       case 'link.changed':
-        unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
+        unawaited(
+          refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked),
+        );
+        unawaited(_refreshDevices());
       case 'task.created':
       case 'task.updated':
         _handleTaskEvent(event['task']);
@@ -694,7 +685,6 @@ class HubChatController extends ChangeNotifier
       _refreshTopics(),
       _refreshBots(),
       _refreshDevices(),
-      refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked),
       refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked),
       _refreshPendingConfirmations(),
     ]);
@@ -725,270 +715,19 @@ class HubChatController extends ChangeNotifier
   String get hubKeyId => '${_lastHubStatus?['hubKeyId'] ?? ''}';
 
   @override
-  List<Map<String, dynamic>> get hubPeers =>
-      List<Map<String, dynamic>>.unmodifiable(_hubPeers);
-
-  @override
-  bool get hubPeersLoaded => _hubPeersLoaded;
-
-  @override
-  bool get hubPeersLoading => _hubPeersLoading;
-
-  @override
-  String? get hubPeersError => _hubPeersError;
-
-  @override
-  String? get hubPeerActionError => _hubPeerActionError;
-
-  @override
-  void clearHubPeerActionError() {
-    if (_hubPeerActionError == null) {
-      return;
-    }
-    _hubPeerActionError = null;
-    _notify();
-  }
-
-  /// 列出已配对终端 pin（`hub.peers.list`）；未连接返回空列表。
-  Future<List<Map<String, dynamic>>> listHubPeers({
-    bool includeRevoked = false,
-  }) async {
-    if (!isConnected) {
-      return const <Map<String, dynamic>>[];
-    }
-    try {
-      final result = await _invoke('hub.peers.list', <String, dynamic>{
-        'includeRevoked': includeRevoked,
-      });
-      return _parseHubPeersList(result['peers']);
-    } on Object catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'Hub',
-        '读取配对终端失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return const <Map<String, dynamic>>[];
-    }
-  }
-
-  /// 刷新配对终端列表并合并在线链路状态（`hub.peers.list` + `hub.link.status`）。
-  ///
-  /// 结果写入 [hubPeers]，同时维护 loading / error 状态并通过 `notifyListeners`
-  /// 通知 UI；错误不清空已有列表，便于保留旧内容并给出错误条。
-  @override
-  Future<void> refreshHubPeers({bool includeRevoked = false}) async {
-    if (_disposed) {
-      return;
-    }
-    _hubPeersIncludeRevoked = includeRevoked;
-    final revision = ++_hubPeersRevision;
-    if (!isConnected) {
-      _hubPeersLoading = false;
-      _hubPeersError = _hubPeersLoaded ? null : '未连接到主终端服务';
-      _notify();
-      return;
-    }
-    _hubPeersLoading = true;
-    _hubPeersError = null;
-    _notify();
-    try {
-      final peersResult = await _invoke('hub.peers.list', <String, dynamic>{
-        'includeRevoked': includeRevoked,
-      });
-      final linksResult = await _invoke('hub.link.status');
-      if (_disposed || revision != _hubPeersRevision) {
-        return;
-      }
-      final linksById = <String, Map<String, dynamic>>{};
-      final rawLinks = linksResult['peers'];
-      if (rawLinks is List) {
-        for (final item in rawLinks) {
-          if (item is! Map) {
-            continue;
-          }
-          final link = Map<String, dynamic>.from(item);
-          final id = '${link['peerId'] ?? ''}'.trim();
-          if (id.isNotEmpty) {
-            linksById[id] = link;
-          }
-        }
-      }
-      final peers = _parseHubPeersList(peersResult['peers']);
-      final merged = <Map<String, dynamic>>[];
-      for (final peer in peers) {
-        final id = '${peer['peerId'] ?? ''}'.trim();
-        final link = linksById[id];
-        final revoked = peer['revoked'] == true;
-        final transportsRaw = link?['transports'];
-        final transports = <String>[
-          if (transportsRaw is List)
-            for (final item in transportsRaw)
-              if (item is String && item.trim().isNotEmpty) item.trim(),
-        ];
-        merged.add(<String, dynamic>{
-          ...peer,
-          'online': !revoked && link?['online'] == true,
-          'transports': transports,
-          if (link?['lastSeenAt'] != null)
-            'lastLinkSeenAt': link!['lastSeenAt'],
-        });
-      }
-      _hubPeers = merged;
-      _hubPeersLoaded = true;
-      _hubPeersError = null;
-    } on Object catch (error, stackTrace) {
-      if (_disposed || revision != _hubPeersRevision) {
-        return;
-      }
-      AppLogger.instance.warn(
-        'Hub',
-        '加载配对终端失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _hubPeersError = _errorText(error);
-    } finally {
-      if (!_disposed && revision == _hubPeersRevision) {
-        _hubPeersLoading = false;
-        _notify();
-      }
-    }
-  }
-
-  List<Map<String, dynamic>> _parseHubPeersList(Object? raw) {
+  List<Map<String, dynamic>> get hubPeers {
+    final raw = _lastHubStatus?['peers'];
     if (raw is! List) {
       return const <Map<String, dynamic>>[];
     }
     return <Map<String, dynamic>>[
       for (final item in raw)
-        if (item is Map) Map<String, dynamic>.from(item),
+        if (item is Map)
+          <String, dynamic>{
+            ...Map<String, dynamic>.from(item),
+            'online': true,
+          },
     ];
-  }
-
-  /// 写入已配对终端 pin（`hub.peers.pair`）。
-  @override
-  Future<Map<String, dynamic>?> pairHubPeer({
-    required String peerId,
-    required String kind,
-    required String publicKey,
-    String keyId = '',
-    String name = '',
-    String platform = '',
-    Map<String, dynamic>? profile,
-  }) async {
-    if (!isConnected) {
-      _setHubPeerActionError('未连接到主终端服务');
-      return null;
-    }
-    final target = peerId.trim();
-    final peerKind = kind.trim();
-    final key = publicKey.trim();
-    if (target.isEmpty || peerKind.isEmpty || key.isEmpty) {
-      _setHubPeerActionError('配对需要 peerId / kind / publicKey');
-      return null;
-    }
-    _hubPeerActionError = null;
-    try {
-      final result = await _invoke('hub.peers.pair', <String, dynamic>{
-        'peerId': target,
-        'kind': peerKind,
-        'publicKey': key,
-        if (keyId.trim().isNotEmpty) 'keyId': keyId.trim(),
-        if (name.trim().isNotEmpty) 'name': name.trim(),
-        if (platform.trim().isNotEmpty) 'platform': platform.trim(),
-        'profile': ?profile,
-      });
-      final raw = result['peer'];
-      final peer = raw is Map ? Map<String, dynamic>.from(raw) : null;
-      if (peer == null) {
-        _setHubPeerActionError('主终端没有返回配对结果');
-        return null;
-      }
-      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
-      return peer;
-    } on Object catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'Hub',
-        '写入配对终端失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _setHubPeerActionError(_errorText(error));
-      onBotError?.call(_errorText(error));
-      return null;
-    }
-  }
-
-  /// 撤销已配对终端 pin 并断开链路（`hub.peers.revoke`）。
-  @override
-  Future<bool> revokeHubPeer(String peerId) async {
-    final target = peerId.trim();
-    if (!isConnected || target.isEmpty) {
-      _setHubPeerActionError(isConnected ? '缺少 peerId' : '未连接到主终端服务');
-      return false;
-    }
-    _hubPeerActionError = null;
-    try {
-      final result = await _invoke('hub.peers.revoke', <String, dynamic>{
-        'peerId': target,
-      });
-      final revoked = result['revoked'] == true;
-      if (!revoked) {
-        _setHubPeerActionError('没有可撤销的配对记录：$target');
-        return false;
-      }
-      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
-      return true;
-    } on Object catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'Hub',
-        '撤销配对终端失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _setHubPeerActionError(_errorText(error));
-      onBotError?.call(_errorText(error));
-      return false;
-    }
-  }
-
-  /// 删除已配对终端 pin（`hub.peers.remove`）。
-  @override
-  Future<bool> removeHubPeer(String peerId) async {
-    final target = peerId.trim();
-    if (!isConnected || target.isEmpty) {
-      _setHubPeerActionError(isConnected ? '缺少 peerId' : '未连接到主终端服务');
-      return false;
-    }
-    _hubPeerActionError = null;
-    try {
-      final result = await _invoke('hub.peers.remove', <String, dynamic>{
-        'peerId': target,
-      });
-      final removed = result['removed'] == true;
-      if (!removed) {
-        _setHubPeerActionError('没有可移除的配对记录：$target');
-        return false;
-      }
-      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
-      return true;
-    } on Object catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'Hub',
-        '删除配对终端失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _setHubPeerActionError(_errorText(error));
-      onBotError?.call(_errorText(error));
-      return false;
-    }
-  }
-
-  void _setHubPeerActionError(String message) {
-    _hubPeerActionError = message;
-    _notify();
   }
 
   // ---- 分身列表与操作（hub.satellites.*） ----
@@ -1292,153 +1031,6 @@ class HubChatController extends ChangeNotifier
     }
   }
 
-  // ---- 一次性配对码会合（hub.pair.*） ----
-
-  @override
-  Map<String, dynamic>? get hubPairCode => _hubPairCode == null
-      ? null
-      : Map<String, dynamic>.unmodifiable(_hubPairCode!);
-
-  @override
-  String? get hubPairError => _hubPairError;
-
-  @override
-  bool get hubPairBusy => _hubPairBusy;
-
-  @override
-  void clearHubPairError() {
-    if (_hubPairError == null) {
-      return;
-    }
-    _hubPairError = null;
-    _notify();
-  }
-
-  /// 生成一次性配对码（`hub.pair.code`）；失败时写入 [hubPairError]。
-  @override
-  Future<Map<String, dynamic>?> generateHubPairCode({String? hubName}) async {
-    if (_disposed) {
-      return null;
-    }
-    if (!isConnected) {
-      _hubPairError = '未连接到主终端服务';
-      _notify();
-      return null;
-    }
-    if (_hubPairBusy) {
-      return _hubPairCode;
-    }
-    _hubPairBusy = true;
-    _hubPairError = null;
-    _notify();
-    try {
-      final result = await _invoke('hub.pair.code', <String, dynamic>{
-        if ((hubName ?? '').trim().isNotEmpty) 'hubName': hubName!.trim(),
-      });
-      if (_disposed) {
-        return null;
-      }
-      if ('${result['code'] ?? ''}'.trim().isEmpty) {
-        _hubPairError = '主终端没有返回配对码';
-        return null;
-      }
-      _hubPairCode = Map<String, dynamic>.from(result);
-      _hubPairError = null;
-      return _hubPairCode;
-    } on Object catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'Hub',
-        '生成一次性配对码失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _hubPairError = _errorText(error);
-      return null;
-    } finally {
-      if (!_disposed) {
-        _hubPairBusy = false;
-        _notify();
-      }
-    }
-  }
-
-  /// 轮询配对码状态（`hub.pair.status`）；配对完成后自动刷新已配对列表。
-  @override
-  Future<Map<String, dynamic>?> refreshHubPairStatus() async {
-    if (_disposed || !isConnected) {
-      return null;
-    }
-    final code = '${_hubPairCode?['code'] ?? ''}'.trim();
-    try {
-      final result = await _invoke('hub.pair.status', <String, dynamic>{
-        if (code.isNotEmpty) 'code': code,
-      });
-      if (_disposed) {
-        return null;
-      }
-      _hubPairCode = Map<String, dynamic>.from(result);
-      _hubPairError = null;
-      final status = '${result['status'] ?? ''}'.trim();
-      if (status == 'consumed' || result['peer'] is Map) {
-        await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
-      }
-      if (!_disposed) {
-        _notify();
-      }
-      return _hubPairCode;
-    } on Object catch (error, stackTrace) {
-      if (_disposed) {
-        return null;
-      }
-      AppLogger.instance.warn(
-        'Hub',
-        '查询一次性配对码状态失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _hubPairError = _errorText(error);
-      _notify();
-      return null;
-    }
-  }
-
-  /// 取消/清理当前配对码（`hub.pair.cancel`）。
-  @override
-  Future<bool> cancelHubPairCode() async {
-    if (_disposed) {
-      return false;
-    }
-    if (!isConnected) {
-      _hubPairError = '未连接到主终端服务';
-      _notify();
-      return false;
-    }
-    _hubPairError = null;
-    try {
-      final result = await _invoke('hub.pair.cancel');
-      if (_disposed) {
-        return false;
-      }
-      _hubPairCode = null;
-      _hubPairError = null;
-      _notify();
-      return result['cancelled'] == true;
-    } on Object catch (error, stackTrace) {
-      if (_disposed) {
-        return false;
-      }
-      AppLogger.instance.warn(
-        'Hub',
-        '取消一次性配对码失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _hubPairError = _errorText(error);
-      _notify();
-      return false;
-    }
-  }
-
   /// `<数据目录>/network/status.json` 的 `hub` 诊断区块（§10）。
   Map<String, Object?> diagnosticSnapshot() {
     final status = _lastHubStatus;
@@ -1641,7 +1233,7 @@ class HubChatController extends ChangeNotifier
     _notify();
   }
 
-  /// 刷新设备名册（`hub.devices.list`），同步更新聊天 `devices` / `bots` 投影。
+  /// 刷新已绑定分身（`hub.satellites.list`），同步更新聊天 `devices` / `bots` 投影。
   /// 失败保留旧列表并写入 [hubDevicesError]。
   @override
   Future<void> refreshHubDevices() async {
@@ -1659,11 +1251,11 @@ class HubChatController extends ChangeNotifier
     _hubDevicesError = null;
     _notify();
     try {
-      final result = await _invoke('hub.devices.list');
+      final result = await _invoke('hub.satellites.list');
       if (_disposed || revision != _hubDevicesRevision) {
         return;
       }
-      final raw = result['devices'];
+      final raw = result['satellites'];
       final entries = <Map<String, dynamic>>[];
       final parsed = <ChatDeviceStatus>[];
       if (raw is List) {
@@ -1672,6 +1264,12 @@ class HubChatController extends ChangeNotifier
             continue;
           }
           final map = Map<String, dynamic>.from(item);
+          if ('${map['deviceId'] ?? ''}'.trim().isEmpty) {
+            continue;
+          }
+          if (map['revoked'] == true) {
+            continue;
+          }
           entries.add(map);
           final status = ChatDeviceStatus.tryParse(map);
           if (status != null) {
@@ -1730,32 +1328,24 @@ class HubChatController extends ChangeNotifier
       _setHubDeviceActionError('设备不在名册里：$target');
       return null;
     }
-    final dialogEnabled = existing['dialogDefaultEngineEnabled'];
-    final args = <String, dynamic>{
-      'botId': target,
-      'terminalId': '${existing['terminalId'] ?? ''}',
-      'name': '${existing['name'] ?? ''}',
-      'slotId': '${existing['slotId'] ?? ''}',
-      'platform': '${existing['platform'] ?? ''}',
-      'kind': '${existing['kind'] ?? 'satellite'}',
-      'version': '${existing['version'] ?? ''}',
-      'capabilities': existing['capabilities'] ?? const <String>[],
-      'writeCapabilities': existing['writeCapabilities'] ?? const <String>[],
-      'capabilitySpecs': existing['capabilitySpecs'] ?? const <dynamic>[],
-      'apps': existing['apps'] ?? const <dynamic>[],
-      'approvalMode': approvalMode,
-      'allowWriteAuto': allowWriteAuto,
-      'allowMediumAuto': allowMediumAuto,
-      'runtimePolicy': existing['runtimePolicy'] ?? const <String, dynamic>{},
-      'dialogDefaultEngine': dialogEnabled == false ? 'false' : 'true',
-      if (existing['lastSeenAt'] is num) 'lastSeenAt': existing['lastSeenAt'],
-    };
+    final satelliteId = '${existing['id'] ?? ''}'.trim();
+    if (satelliteId.isEmpty) {
+      _setHubDeviceActionError('设备未绑定到分身记录：$target');
+      return null;
+    }
     _hubDeviceActionError = null;
     try {
-      final result = await _invoke('hub.device.upsert', args);
-      final rawDevice = result['device'];
+      final result = await _invoke('hub.satellites.update', <String, dynamic>{
+        'id': satelliteId,
+        'approvalMode': approvalMode,
+        'allowWriteAuto': allowWriteAuto,
+        'allowMediumAuto': allowMediumAuto,
+      });
+      final rawSatellite = result['satellite'];
       await refreshHubDevices();
-      return rawDevice is Map ? Map<String, dynamic>.from(rawDevice) : null;
+      return rawSatellite is Map
+          ? Map<String, dynamic>.from(rawSatellite)
+          : null;
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -1776,10 +1366,22 @@ class HubChatController extends ChangeNotifier
       _setHubDeviceActionError(isConnected ? '缺少 botId' : '未连接到主终端服务');
       return false;
     }
+    Map<String, dynamic>? existing;
+    for (final device in _hubDevices) {
+      if ('${device['botId'] ?? ''}'.trim() == target) {
+        existing = device;
+        break;
+      }
+    }
+    final satelliteId = '${existing?['id'] ?? ''}'.trim();
+    if (satelliteId.isEmpty) {
+      _setHubDeviceActionError('设备不在名册里：$target');
+      return false;
+    }
     _hubDeviceActionError = null;
     try {
-      final result = await _invoke('hub.device.remove', <String, dynamic>{
-        'botId': target,
+      final result = await _invoke('hub.satellites.remove', <String, dynamic>{
+        'id': satelliteId,
       });
       final removed = result['removed'] == true;
       if (!removed) {
@@ -3436,9 +3038,6 @@ class HubChatController extends ChangeNotifier
     _hubDevicesLoaded = snapshot.devices.isNotEmpty;
     _hubDevicesLoading = false;
     _hubDevicesError = null;
-    _hubPeers = const <Map<String, dynamic>>[];
-    _hubPeersLoaded = false;
-    _hubPeersError = null;
     _pendingConfirms = <ChatMessage>[];
     _pendingConfirmMeta.clear();
 
@@ -3494,9 +3093,6 @@ class HubChatController extends ChangeNotifier
     _hubDevices = const <Map<String, dynamic>>[];
     _hubDevicesLoaded = false;
     _hubDevicesError = null;
-    _hubPeers = const <Map<String, dynamic>>[];
-    _hubPeersLoaded = false;
-    _hubPeersError = null;
     _pendingConfirms = <ChatMessage>[];
     _pendingConfirmMeta.clear();
     _activeGroupId = null;

@@ -4,15 +4,12 @@ import {
   DB_APP_VERSION,
   DB_DEFAULT_SERVER,
   DbBotChip,
-  DbBotDef,
   DbChatLine,
   DbCardField,
   DbConfirm,
   DbControlLease,
   DbDeviceChip,
-  DbDeviceStatus,
   DbFileRef,
-  DbFrame,
   DbInteraction,
   DbInteractionDetails,
   DbInteractionOption,
@@ -38,11 +35,9 @@ import {
   dbShortName
 } from '../common/DbFormat';
 import { DbHttp } from '../net/DbHttp';
-import { DbLink } from '../net/DbLink';
-import { DbFileService, DbUploadOutcome } from '../net/DbFiles';
+import { DbFileService } from '../net/DbFiles';
 import { DbAttachmentCard } from '../components/DbAttachmentCard';
 import { DbInteractionCard } from '../components/DbInteractionCard';
-import { DbAgent } from '../services/DbAgent';
 import { DbStore } from '../store/DbStore';
 import { HubClient } from '../hub/HubClient';
 import { hubKeyFingerprint } from '../hub/HubCrypto';
@@ -191,8 +186,6 @@ struct Index {
   @State accountEmail: string = '';
   @State loggedIn: boolean = false;
   @State terminalName: string = '';
-  @State chatConnected: boolean = false;
-  @State agentConnected: boolean = false;
   @State selfId: string = '';
   @State chatLines: DbChatLine[] = [];
   @State deviceChips: DbDeviceChip[] = [];
@@ -266,10 +259,7 @@ struct Index {
   @State hubPinBackupKeyId: string = '';
 
   private store: DbStore = new DbStore();
-  private chatLink: DbLink = new DbLink();
-  private agentLink: DbLink = new DbLink();
   private hubClient: HubClient = new HubClient();
-  private agent: DbAgent = new DbAgent(this.agentLink, (): DbLlmConfig => this.currentLlmConfig());
   private access: string = '';
   private deviceId: string = '';
   private terminalId: string = '';
@@ -301,20 +291,12 @@ struct Index {
   private hubReqSeq: number = 0;
 
   aboutToAppear(): void {
-    this.agent.onNotice = (text: string) => {
-      this.noticeText = text;
-    };
-    this.agent.onError = (text: string) => {
-      this.errorText = text;
-    };
     this.bootstrap().catch((err: Error) => {
       this.errorText = err.message;
     });
   }
 
   aboutToDisappear(): void {
-    this.chatLink.stop();
-    this.agentLink.stop();
     this.hubClient.stop();
   }
 
@@ -355,22 +337,18 @@ struct Index {
     this.applyHubStates();
     const cloudLoggedIn = this.terminalId.length > 0 && this.terminalToken.length > 0 && this.room.length > 0;
     const hubUsable = this.hubMode && this.hubClient.validateConfig().length === 0;
-    this.selfId = hubUsable ? this.hubClient.config.deviceId : this.terminalId;
+    this.selfId = this.hubClient.config.deviceId;
     this.controlText = dbControlLabel(this.control, this.selfId);
+    this.loggedIn = cloudLoggedIn;
     if (hubUsable) {
-      this.loggedIn = cloudLoggedIn;
       this.connectHub();
-      this.screen = DbScreen.Chat;
-    } else if (cloudLoggedIn) {
-      this.loggedIn = true;
-      this.connectLinks();
       this.screen = DbScreen.Chat;
     }
   }
 
   private applyHubStates(): void {
     const cfg = this.hubClient.config;
-    this.hubMode = cfg.mode === 'hub';
+    this.hubMode = true;
     this.hubId = cfg.hubId;
     this.hubPublicKey = cfg.hubPublicKey;
     this.hubKeyId = cfg.hubKeyId;
@@ -1328,10 +1306,8 @@ struct Index {
     const port = Number.parseInt(this.hubLanPortText.trim());
     const cfg = this.hubClient.config;
     const previousHubId = cfg.hubId.trim();
-    const previousMode = cfg.mode;
-    const nextMode = this.hubMode ? 'hub' : 'cloud';
     const nextHubId = this.hubId.trim();
-    cfg.mode = nextMode;
+    cfg.mode = 'hub';
     cfg.hubId = nextHubId;
     cfg.hubPublicKey = this.hubPublicKey.trim();
     cfg.hubKeyId = this.hubKeyId.trim();
@@ -1344,12 +1320,10 @@ struct Index {
     cfg.terminalId = this.terminalId;
     cfg.terminalToken = this.terminalToken;
     cfg.displayName = cfg.deviceName;
-    if (cfg.mode === 'hub') {
-      const error = this.hubClient.validateConfig();
-      if (error.length > 0) {
-        this.errorText = error;
-        return;
-      }
+    const error = this.hubClient.validateConfig();
+    if (error.length > 0) {
+      this.errorText = error;
+      return;
     }
     await this.hubClient.saveSettings(this.store);
     this.hubConnected = false;
@@ -1362,40 +1336,24 @@ struct Index {
     this.hubPinBackupHubId = this.hubClient.pinBackupId;
     this.hubPinBackupPublicKey = this.hubClient.pinBackupKey;
     this.hubPinBackupKeyId = this.hubClient.pinBackupKeyId;
-    this.hubMode = cfg.mode === 'hub';
-    this.chatLink.stop();
-    this.agentLink.stop();
-    this.chatConnected = false;
-    this.agentConnected = false;
-    this.failAllPending('已切换/保存 Hub 配置，请等待重新连接后重试');
+    this.hubMode = true;
+    this.failAllPending('已保存 Hub 配置，请等待重新连接后重试');
     this.hubClient.stop();
-    const hubChanged = previousHubId !== nextHubId ||
-      (previousMode === 'hub') !== (nextMode === 'hub');
+    const hubChanged = previousHubId !== nextHubId;
     if (hubChanged && previousHubId.length > 0 && this.hubCacheStore !== null) {
       this.hubCacheStore.clearHub(previousHubId);
     }
     if (hubChanged) {
       this.clearHubRuntimeCacheState();
       this.hubEverReady = false;
-    } else if (this.hubMode) {
+    } else {
       this.restoreHubCache(nextHubId);
     }
     this.errorText = '';
-    if (this.hubMode) {
-      this.connectHub();
-      this.selfId = cfg.deviceId;
-      this.hubStatusText = '正在连接主终端…';
-      this.screen = DbScreen.Chat;
-    } else {
-      this.hubStatusText = '未启用 Primary Hub';
-      this.selfId = this.terminalId;
-      if (this.terminalId.length > 0 && this.terminalToken.length > 0 && this.room.length > 0) {
-        this.loggedIn = true;
-        this.connectLinks();
-      } else {
-        this.screen = DbScreen.Home;
-      }
-    }
+    this.connectHub();
+    this.selfId = cfg.deviceId;
+    this.hubStatusText = '正在连接主终端…';
+    this.screen = DbScreen.Chat;
   }
 
   private canOpenChat(): boolean {
@@ -1482,13 +1440,6 @@ struct Index {
     return options;
   }
 
-  private hubModeOptions(): SelectOption[] {
-    const options: SelectOption[] = [];
-    options.push({ value: '云端 Room（兼容）' });
-    options.push({ value: 'Primary Hub' });
-    return options;
-  }
-
   private modelOptions(): SelectOption[] {
     const options: SelectOption[] = [];
     for (let i = 0; i < this.llmModels.length; i++) {
@@ -1496,231 +1447,6 @@ struct Index {
     }
     options.push({ value: '自定义…' });
     return options;
-  }
-
-  private connectLinks(): void {
-    const label = this.terminalName.length > 0 ? this.terminalName : dbClip(dbDeviceLabel(), 32);
-    this.terminalName = label;
-    const display = dbShortName(this.accountEmail);
-    this.chatLink.onFrame = (frame: DbFrame) => {
-      this.handleChatFrame(frame);
-    };
-    this.chatLink.onMessage = (message: DbMessage) => {
-      this.applyMessage(message);
-    };
-    this.chatLink.onError = (message: string) => {
-      this.errorText = message;
-    };
-    this.chatLink.onStatus = (status: string) => {
-      this.chatConnected = status === 'connected';
-      if (status === 'failed') {
-        this.errorText = '聊天连接多次失败，请检查网络后重试';
-      }
-    };
-    this.chatLink.configure(
-      DB_DEFAULT_SERVER,
-      this.room,
-      'chat',
-      this.terminalId,
-      this.terminalToken,
-      display,
-      label,
-      'harmonyos'
-    );
-    this.chatLink.start();
-
-    this.agentLink.onFrame = (frame: DbFrame) => {
-      if ((frame.type ?? '') === 'bot_parse') {
-        this.answering = true;
-        this.agent.handleParse(frame).catch((err: Error) => {
-          this.errorText = err.message;
-        }).finally(() => {
-          this.answering = false;
-        });
-      }
-    };
-    this.agentLink.onError = (message: string) => {
-      this.errorText = message;
-    };
-    this.agentLink.onStatus = (status: string) => {
-      this.agentConnected = status === 'connected';
-    };
-    this.agentLink.configure(
-      DB_DEFAULT_SERVER,
-      this.room,
-      'agent',
-      this.terminalId,
-      this.terminalToken,
-      '',
-      label,
-      'harmonyos'
-    );
-    this.agentLink.start();
-  }
-
-  private handleChatFrame(frame: DbFrame): void {
-    const type = frame.type ?? '';
-    if (type === 'ready') {
-      const self = frame.self;
-      if (self !== undefined) {
-        this.selfId = self.id ?? this.terminalId;
-      }
-      const lease = frame.control;
-      this.control = lease !== undefined ? lease : {};
-      hilog.info(0x0000, 'DbPrimary', 'ready self=%{public}s holder=%{public}s epoch=%{public}d',
-        this.selfId, this.control.holderTerminalId ?? '', this.control.epoch ?? 0);
-      this.applyPrimaryState(frame.primaryState);
-      this.controlText = dbControlLabel(this.control, this.selfId);
-      this.updateDevices(frame.devices ?? []);
-      this.updateBots(frame.bots ?? []);
-      const history = frame.history ?? [];
-      const lines: DbChatLine[] = [];
-      for (let i = 0; i < history.length; i++) {
-        lines.push(this.toLine(history[i]));
-      }
-      this.chatLines = lines;
-      this.chatConnected = true;
-      this.scrollToBottom();
-      return;
-    }
-    if (type === 'control.state' || type === 'control.available' ||
-      type === 'control.lost' || type === 'control.revoked') {
-      const lease: DbControlLease = {
-        holder: frame.holder ?? '',
-        holderTerminalId: frame.holderTerminalId ?? '',
-        holderOnline: frame.holderOnline === true,
-        epoch: frame.epoch ?? 0,
-        updatedAt: frame.updatedAt ?? 0,
-        deviceLabel: frame.deviceLabel ?? ''
-      };
-      hilog.info(0x0000, 'DbPrimary', 'control type=%{public}s holder=%{public}s self=%{public}s epoch=%{public}d',
-        type, lease.holderTerminalId ?? '', this.selfId, lease.epoch ?? 0);
-      this.control = lease;
-      this.controlText = dbControlLabel(lease, this.selfId);
-      if (type === 'control.lost' || type === 'control.revoked') {
-        const reason = frame.reason ?? '';
-        this.noticeText = reason.length > 0 ? reason : '控制权已变更';
-      }
-      return;
-    }
-    if (type === 'primary.state') {
-      this.applyPrimaryState({
-        selfKind: frame.selfKind ?? '',
-        selfTerminalId: frame.selfTerminalId ?? '',
-        controllerKind: frame.controllerKind ?? '',
-        controllerTerminalId: frame.controllerTerminalId ?? '',
-        mobileOnline: frame.mobileOnline === true,
-        mode: frame.mode ?? '',
-        prompt: frame.prompt === true,
-        followState: frame.followState ?? '',
-        revision: frame.revision ?? 0,
-        epoch: frame.epoch ?? 0,
-        reason: frame.reason ?? ''
-      });
-      return;
-    }
-    if (type === 'device_status') {
-      this.updateDevices(frame.devices ?? []);
-      return;
-    }
-    if (type === 'bots_updated') {
-      this.updateBots(frame.bots ?? []);
-      return;
-    }
-  }
-
-  private applyPrimaryState(state: DbPrimaryState | undefined): void {
-    if (state === undefined) {
-      return;
-    }
-    this.primaryState = state;
-    hilog.info(0x0000, 'DbPrimary',
-      'primary.state selfKind=%{public}s controllerKind=%{public}s mobileOnline=%{public}s mode=%{public}s',
-      state.selfKind ?? '', state.controllerKind ?? '',
-      state.mobileOnline === true ? 'true' : 'false', state.mode ?? '');
-  }
-
-  private updateDevices(list: DbDeviceStatus[]): void {
-    const chips: DbDeviceChip[] = [];
-    const controllerId = this.controllerId();
-    let online = 0;
-    let desktopOnline = false;
-    for (let i = 0; i < list.length; i++) {
-      const device = list[i];
-      const terminalId = device.terminalId ?? '';
-      if (terminalId.length === 0) {
-        continue;
-      }
-      const isOnline = device.online === true;
-      const isSelf = terminalId === this.terminalId;
-      const kind = device.kind ?? '';
-      const platform = device.platform ?? '';
-      if (isOnline && !isSelf && kind === 'primary' && !this.isMobilePlatform(platform)) {
-        desktopOnline = true;
-      }
-      if (isOnline && kind === 'satellite') {
-        online += 1;
-      }
-      let subtitle = dbDeviceKindLabel(kind);
-      if (platform.length > 0) {
-        subtitle = subtitle + ' · ' + platform;
-      }
-      if (terminalId === controllerId) {
-        subtitle = subtitle + ' · 控制器';
-      } else if (kind === 'primary') {
-        subtitle = subtitle + ' · 观察者';
-      }
-      const task = device.currentTask ?? '';
-      if (task.length > 0) {
-        subtitle = subtitle + ' · ' + task;
-      } else if (!isOnline) {
-        subtitle = subtitle + ' · 离线';
-      }
-      let title = device.name ?? '设备';
-      if (isSelf) {
-        title = title + '（本机）';
-      }
-      chips.push({
-        id: terminalId,
-        title: title,
-        subtitle: subtitle,
-        online: isOnline,
-        controller: terminalId === controllerId,
-        self: isSelf
-      });
-    }
-    this.deviceChips = chips;
-    this.onlineCount = online;
-    this.desktopOnline = desktopOnline;
-  }
-
-  private isMobilePlatform(platform: string): boolean {
-    const value = platform.toLowerCase();
-    return value === 'harmonyos' || value === 'harmony' || value === 'android' || value === 'ios';
-  }
-
-  private updateBots(list: DbBotDef[]): void {
-    const chips: DbBotChip[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const bot = list[i];
-      const id = bot.id ?? '';
-      if (id.length === 0) {
-        continue;
-      }
-      const kind = bot.kind ?? '';
-      if (kind.length > 0 && kind !== 'satellite') {
-        continue;
-      }
-      if (kind.length === 0 && (bot.type ?? '') !== 'remote') {
-        continue;
-      }
-      chips.push({
-        id: id,
-        name: bot.name ?? id,
-        online: bot.online === true
-      });
-    }
-    this.botChips = chips;
   }
 
   private applyMessage(message: DbMessage): void {
@@ -2207,18 +1933,14 @@ struct Index {
     await this.store.putString('deviceId', this.deviceId);
     await this.store.putString('terminalName', dbClip(dbDeviceLabel(), 32));
     this.terminalName = dbClip(dbDeviceLabel(), 32);
-    if (this.hubMode) {
-      this.hubClient.config.accessToken = outcome.access;
-      this.hubClient.config.terminalId = terminal.terminalId;
-      this.hubClient.config.terminalToken = terminal.token;
-      this.hubClient.config.displayName = this.hubClient.config.deviceName;
-      await this.hubClient.saveSettings(this.store);
-      this.hubClient.stop();
-      this.connectHub();
-      this.screen = DbScreen.Chat;
-      return;
-    }
-    this.connectLinks();
+    this.hubClient.config.mode = 'hub';
+    this.hubClient.config.accessToken = outcome.access;
+    this.hubClient.config.terminalId = terminal.terminalId;
+    this.hubClient.config.terminalToken = terminal.token;
+    this.hubClient.config.displayName = this.hubClient.config.deviceName;
+    await this.hubClient.saveSettings(this.store);
+    this.hubClient.stop();
+    this.connectHub();
     this.screen = DbScreen.Chat;
   }
 
@@ -2227,44 +1949,34 @@ struct Index {
     if (text.length === 0) {
       return;
     }
-    if (this.hubMode) {
-      if (!this.hubConnected) {
-        this.errorText = '未连接主终端（只读缓存），无法发送消息';
-        return;
-      }
-      const id = dbNewId();
-      const sent = this.hubClient.sendMessage(text, id, 'lobby', this.hubActiveTopicId);
-      if (!sent) {
-        this.errorText = '发送失败，链路尚未就绪';
-        return;
-      }
-      const cfg = this.hubClient.config;
-      const self: DbMember = {
-        id: cfg.deviceId,
-        name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
-      };
-      const optimistic: DbMessage = {
-        id: id,
-        room: 'lobby',
-        from: self,
-        kind: 'text',
-        text: text,
-        createdAt: Date.now(),
-        seq: 0,
-        topicId: this.hubActiveTopicId
-      };
-      this.applyMessage(optimistic);
-      this.recordHubMessage(optimistic, this.hubActiveTopicId);
-      this.scheduleHubCacheSave();
-      this.composeText = '';
-      this.errorText = '';
+    if (!this.hubConnected) {
+      this.errorText = '未连接主终端（只读缓存），无法发送消息';
       return;
     }
-    if (!this.chatConnected) {
-      this.errorText = '连接尚未就绪，请稍后重试';
+    const id = dbNewId();
+    const sent = this.hubClient.sendMessage(text, id, 'lobby', this.hubActiveTopicId);
+    if (!sent) {
+      this.errorText = '发送失败，链路尚未就绪';
       return;
     }
-    this.chatLink.sendText(text, dbNewId());
+    const cfg = this.hubClient.config;
+    const self: DbMember = {
+      id: cfg.deviceId,
+      name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
+    };
+    const optimistic: DbMessage = {
+      id: id,
+      room: 'lobby',
+      from: self,
+      kind: 'text',
+      text: text,
+      createdAt: Date.now(),
+      seq: 0,
+      topicId: this.hubActiveTopicId
+    };
+    this.applyMessage(optimistic);
+    this.recordHubMessage(optimistic, this.hubActiveTopicId);
+    this.scheduleHubCacheSave();
     this.composeText = '';
     this.errorText = '';
   }
@@ -2274,36 +1986,31 @@ struct Index {
       line.confirmSubmitting || line.confirmExpired) {
       return;
     }
-    if (this.hubMode) {
-      if (!this.hubConnected) {
-        this.errorText = '未连接主终端，无法提交确认';
-        return;
-      }
-      const reqId = this.nextHubReqId('creq');
-      const sent = this.hubClient.respondConfirm(
-        line.confirmId,
-        approved,
-        line.confirmBotId,
-        reqId
-      );
-      if (!sent) {
-        this.errorText = '确认响应发送失败：链路尚未就绪';
-        return;
-      }
-      this.errorText = '';
-      this.noticeText = approved
-        ? '已提交批准，等待主终端确认状态更新'
-        : '已提交拒绝，等待主终端确认状态更新';
-      this.updateConfirmSubmitting(line.id, true);
-      const pending = new HubPendingConfirm(reqId, line.id, line.confirmId, Date.now());
-      pending.timer = setTimeout(() => {
-        this.failConfirmPending(reqId, '确认提交超时，请重试');
-      }, HUB_CONFIRM_TIMEOUT_MS);
-      this.hubPendingConfirms.set(reqId, pending);
+    if (!this.hubConnected) {
+      this.errorText = '未连接主终端，无法提交确认';
       return;
     }
-    this.chatLink.sendConfirmResponse(line.confirmId, approved);
-    this.noticeText = approved ? '已批准，等待设备执行' : '已拒绝该操作';
+    const reqId = this.nextHubReqId('creq');
+    const sent = this.hubClient.respondConfirm(
+      line.confirmId,
+      approved,
+      line.confirmBotId,
+      reqId
+    );
+    if (!sent) {
+      this.errorText = '确认响应发送失败：链路尚未就绪';
+      return;
+    }
+    this.errorText = '';
+    this.noticeText = approved
+      ? '已提交批准，等待主终端确认状态更新'
+      : '已提交拒绝，等待主终端确认状态更新';
+    this.updateConfirmSubmitting(line.id, true);
+    const pending = new HubPendingConfirm(reqId, line.id, line.confirmId, Date.now());
+    pending.timer = setTimeout(() => {
+      this.failConfirmPending(reqId, '确认提交超时，请重试');
+    }, HUB_CONFIRM_TIMEOUT_MS);
+    this.hubPendingConfirms.set(reqId, pending);
   }
 
   private respondInteraction(line: DbChatLine, answer: string): void {
@@ -2311,10 +2018,6 @@ struct Index {
     if (line.interactionId.length === 0 || line.interactionTaskId.length === 0 ||
       line.interactionStatus !== 'pending' || line.interactionSubmitting ||
       line.interactionExpired || trimmed.length === 0) {
-      return;
-    }
-    if (!this.hubMode) {
-      this.errorText = '交互卡回答仅在 Primary Hub 模式下可用';
       return;
     }
     if (!this.hubConnected) {
@@ -2409,10 +2112,7 @@ struct Index {
   }
 
   private canAttachFile(): boolean {
-    if (this.hubMode) {
-      return this.hubConnected && !this.uploading;
-    }
-    return this.chatConnected && !this.uploading;
+    return this.hubConnected && !this.uploading;
   }
 
   private async pickAttachment(fromGallery: boolean): Promise<void> {
@@ -2421,113 +2121,65 @@ struct Index {
       this.errorText = '无法获取应用上下文';
       return;
     }
-    if (this.hubMode) {
-      if (!this.hubConnected) {
-        this.errorText = '未连接主终端（只读缓存），无法上传附件';
-        return;
-      }
-      this.uploading = true;
-      this.uploadText = fromGallery ? '正在选择图片或视频…' : '正在选择文件…';
-      this.errorText = '';
-      const result: HubUploadResult = await this.hubClient.blob.pickAndUpload(context, fromGallery);
-      this.uploading = false;
-      if (result.canceled) {
-        this.uploadText = '';
-        return;
-      }
-      if (!result.ok) {
-        this.uploadText = '';
-        this.errorText = result.error.length > 0 ? result.error : '上传失败';
-        return;
-      }
-      const id = dbNewId();
-      const caption = this.composeText.trim();
-      const file: DbFileRef = {
-        id: result.attachmentId,
-        name: result.name,
-        size: result.size,
-        contentType: result.contentType,
-        url: result.url
-      };
-      const sent = this.hubClient.sendFileMessage(caption, id, 'lobby', this.hubActiveTopicId, file);
-      if (!sent) {
-        this.errorText = '附件已上传到主终端，但消息发送失败：链路尚未就绪';
-        this.uploadText = '已上传：' + result.name;
-        return;
-      }
-      if (result.localPath.length > 0) {
-        this.hubLocalPaths.set(result.attachmentId, result.localPath);
-      }
-      const cfg = this.hubClient.config;
-      const self: DbMember = {
-        id: cfg.deviceId,
-        name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
-      };
-      const optimistic: DbMessage = {
-        id: id,
-        room: 'lobby',
-        from: self,
-        kind: 'file',
-        text: caption,
-        createdAt: Date.now(),
-        seq: 0,
-        topicId: this.hubActiveTopicId,
-        file: file
-      };
-      this.applyMessage(optimistic);
-      this.recordHubMessage(optimistic, this.hubActiveTopicId);
-      this.scheduleHubCacheSave();
-      this.composeText = '';
-      this.uploadText = '已上传：' + result.name;
-      this.noticeText = '';
-      this.errorText = '';
-      setTimeout(() => {
-        this.uploadText = '';
-      }, 4000);
+    if (!this.hubConnected) {
+      this.errorText = '未连接主终端（只读缓存），无法上传附件';
       return;
     }
     this.uploading = true;
     this.uploadText = fromGallery ? '正在选择图片或视频…' : '正在选择文件…';
     this.errorText = '';
-    const onProgress = (sent: number, total: number): void => {
-      if (total <= 0) {
-        this.uploadText = '正在上传…';
-        return;
-      }
-      const percent = Math.floor((sent * 100) / total);
-      this.uploadText = '正在上传… ' + percent.toString() + '%';
-    };
-    let outcome: DbUploadOutcome;
-    if (fromGallery) {
-      outcome = await DbFileService.pickMediaAndUpload(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        this.room,
-        onProgress
-      );
-    } else {
-      outcome = await DbFileService.pickAndUpload(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        this.room,
-        onProgress
-      );
-    }
+    const result: HubUploadResult = await this.hubClient.blob.pickAndUpload(context, fromGallery);
     this.uploading = false;
-    if (outcome.canceled) {
+    if (result.canceled) {
       this.uploadText = '';
       return;
     }
-    if (!outcome.ok) {
+    if (!result.ok) {
       this.uploadText = '';
-      this.errorText = outcome.error;
+      this.errorText = result.error.length > 0 ? result.error : '上传失败';
       return;
     }
-    this.uploadText = '已上传：' + outcome.fileName;
+    const id = dbNewId();
+    const caption = this.composeText.trim();
+    const file: DbFileRef = {
+      id: result.attachmentId,
+      name: result.name,
+      size: result.size,
+      contentType: result.contentType,
+      url: result.url
+    };
+    const sent = this.hubClient.sendFileMessage(caption, id, 'lobby', this.hubActiveTopicId, file);
+    if (!sent) {
+      this.errorText = '附件已上传到主终端，但消息发送失败：链路尚未就绪';
+      this.uploadText = '已上传：' + result.name;
+      return;
+    }
+    if (result.localPath.length > 0) {
+      this.hubLocalPaths.set(result.attachmentId, result.localPath);
+    }
+    const cfg = this.hubClient.config;
+    const self: DbMember = {
+      id: cfg.deviceId,
+      name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
+    };
+    const optimistic: DbMessage = {
+      id: id,
+      room: 'lobby',
+      from: self,
+      kind: 'file',
+      text: caption,
+      createdAt: Date.now(),
+      seq: 0,
+      topicId: this.hubActiveTopicId,
+      file: file
+    };
+    this.applyMessage(optimistic);
+    this.recordHubMessage(optimistic, this.hubActiveTopicId);
+    this.scheduleHubCacheSave();
+    this.composeText = '';
+    this.uploadText = '已上传：' + result.name;
+    this.noticeText = '';
+    this.errorText = '';
     setTimeout(() => {
       this.uploadText = '';
     }, 4000);
@@ -2545,77 +2197,8 @@ struct Index {
     if (line.fileUrl.length === 0) {
       return;
     }
-    if (this.hubMode) {
-      this.openHubFile(line).catch((err: Error) => {
-        this.errorText = err.message;
-      });
-      return;
-    }
-    if (dbIsImageFile(line.fileType, line.fileName)) {
-      this.openImageViewer(line);
-      return;
-    }
-    this.previewFile(line).catch((err: Error) => {
+    this.openHubFile(line).catch((err: Error) => {
       this.errorText = err.message;
-    });
-  }
-
-  private openImageViewer(line: DbChatLine): void {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.errorText = '无法获取应用上下文';
-      return;
-    }
-    this.imageViewerTitle = line.fileName;
-    this.imageViewerThumb = undefined;
-    this.viewerLocalPath = '';
-    this.releaseViewerFull();
-    this.resetViewerTransform();
-    this.imageViewerLoading = true;
-    this.imageViewerVisible = true;
-    const file: DbFileRef = {
-      name: line.fileName,
-      url: line.fileUrl,
-      contentType: line.fileType
-    };
-    this.viewerFile = file;
-    DbFileService.loadThumbnail(
-      context,
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    ).then((thumb: image.PixelMap | undefined) => {
-      if (this.imageViewerVisible && thumb !== undefined) {
-        this.imageViewerThumb = thumb;
-      }
-    }).catch(() => {
-      // 缩略图不可用时直接等待原图。
-    });
-    DbFileService.loadFullImage(
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    ).then((full: image.PixelMap | undefined) => {
-      this.imageViewerLoading = false;
-      if (!this.imageViewerVisible) {
-        if (full !== undefined) {
-          full.release().catch(() => {
-            // 关闭后释放原图失败可忽略。
-          });
-        }
-        return;
-      }
-      if (full === undefined) {
-        this.errorText = '图片加载失败，请稍后重试';
-        return;
-      }
-      this.releaseViewerFull();
-      this.imageViewerFull = full;
-    }).catch(() => {
-      this.imageViewerLoading = false;
-      this.errorText = '图片加载失败，请稍后重试';
     });
   }
 
@@ -2636,9 +2219,7 @@ struct Index {
   }
 
   private async saveViewerImageToGallery(): Promise<void> {
-    const file = this.viewerFile;
-    if ((this.hubMode ? this.viewerLocalPath.length === 0 : file === undefined) ||
-      this.imageViewerSaving) {
+    if (this.viewerLocalPath.length === 0 || this.imageViewerSaving) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -2647,22 +2228,11 @@ struct Index {
       return;
     }
     this.imageViewerSaving = true;
-    let error = '';
-    if (this.hubMode) {
-      error = await DbFileService.saveLocalImageToGallery(
-        context,
-        this.viewerLocalPath,
-        this.imageViewerTitle
-      );
-    } else if (file !== undefined) {
-      error = await DbFileService.saveImageToGallery(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        file
-      );
-    }
+    const error = await DbFileService.saveLocalImageToGallery(
+      context,
+      this.viewerLocalPath,
+      this.imageViewerTitle
+    );
     this.imageViewerSaving = false;
     if (error.length > 0) {
       this.errorText = error;
@@ -2674,9 +2244,7 @@ struct Index {
   }
 
   private async downloadViewerImage(): Promise<void> {
-    const file = this.viewerFile;
-    if ((this.hubMode ? this.viewerLocalPath.length === 0 : file === undefined) ||
-      this.imageViewerSaving) {
+    if (this.viewerLocalPath.length === 0 || this.imageViewerSaving) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -2685,22 +2253,11 @@ struct Index {
       return;
     }
     this.imageViewerSaving = true;
-    let error = '';
-    if (this.hubMode) {
-      error = await DbFileService.saveLocalFileToUserPick(
-        context,
-        this.viewerLocalPath,
-        this.imageViewerTitle
-      );
-    } else if (file !== undefined) {
-      error = await DbFileService.saveToUserPick(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        file
-      );
-    }
+    const error = await DbFileService.saveLocalFileToUserPick(
+      context,
+      this.viewerLocalPath,
+      this.imageViewerTitle
+    );
     this.imageViewerSaving = false;
     if (error.length > 0) {
       this.errorText = error;
@@ -2721,28 +2278,12 @@ struct Index {
       return;
     }
     this.noticeText = '正在保存 ' + line.fileName + '…';
-    let error = '';
-    if (this.hubMode) {
-      const localPath = await this.ensureHubLocalFile(line);
-      error = await DbFileService.saveLocalFileToUserPick(
-        context,
-        localPath,
-        line.fileName
-      );
-    } else {
-      const file: DbFileRef = {
-        name: line.fileName,
-        url: line.fileUrl,
-        contentType: line.fileType
-      };
-      error = await DbFileService.saveToUserPick(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        file
-      );
-    }
+    const localPath = await this.ensureHubLocalFile(line);
+    const error = await DbFileService.saveLocalFileToUserPick(
+      context,
+      localPath,
+      line.fileName
+    );
     this.noticeText = '';
     if (error.length > 0) {
       this.errorText = error;
@@ -2771,51 +2312,6 @@ struct Index {
     this.viewerPanBaseY = 0;
   }
 
-  private async previewFile(line: DbChatLine): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.errorText = '无法获取应用上下文';
-      return;
-    }
-    this.noticeText = '正在打开 ' + line.fileName + '…';
-    const file: DbFileRef = {
-      name: line.fileName,
-      url: line.fileUrl,
-      contentType: line.fileType
-    };
-    if (dbIsVideoFile(line.fileType, line.fileName)) {
-      const uri = await DbFileService.preparePlayback(
-        context,
-        DB_DEFAULT_SERVER,
-        this.terminalId,
-        this.terminalToken,
-        file
-      );
-      this.noticeText = '';
-      if (uri.length === 0) {
-        this.errorText = '视频加载失败，请稍后重试';
-        return;
-      }
-      this.videoTitle = line.fileName;
-      this.videoUri = uri;
-      this.videoPlaying = true;
-      return;
-    }
-    const error = await DbFileService.downloadAndPreview(
-      context,
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    );
-    if (error.length > 0) {
-      this.errorText = error;
-      this.noticeText = '';
-      return;
-    }
-    this.noticeText = '';
-  }
-
   private async saveSettings(): Promise<void> {
     if (!this.llmCustomProvider) {
       this.llmBaseUrl = dbLlmProviderById(this.llmProviderId).baseUrl;
@@ -2833,8 +2329,6 @@ struct Index {
   }
 
   private async logout(): Promise<void> {
-    this.chatLink.stop();
-    this.agentLink.stop();
     this.failAllPending('已退出登录');
     this.hubClient.stop();
     this.hubConnected = false;
@@ -2847,15 +2341,13 @@ struct Index {
     }
     this.clearHubRuntimeCacheState();
     this.hubEverReady = false;
-    this.hubStatusText = '未启用 Primary Hub';
+    this.hubStatusText = '未连接主终端';
     this.access = '';
     this.terminalId = '';
     this.terminalToken = '';
     this.room = '';
     this.selfId = '';
     this.loggedIn = false;
-    this.chatConnected = false;
-    this.agentConnected = false;
     this.chatLines = [];
     this.deviceChips = [];
     this.botChips = [];
@@ -2888,26 +2380,14 @@ struct Index {
   }
 
   private connectionLabel(): string {
-    if (this.hubMode) {
-      if (this.hubConnected) {
-        return this.hubTransport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
-      }
-      return this.hubStatusText.length > 0 ? this.hubStatusText : '未连接主终端';
+    if (this.hubConnected) {
+      return this.hubTransport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
     }
-    if (this.chatConnected && this.agentConnected) {
-      return '云端已连接';
-    }
-    if (this.chatConnected) {
-      return '聊天已连接，任务通道重连中';
-    }
-    return '正在连接云端…';
+    return this.hubStatusText.length > 0 ? this.hubStatusText : '未连接主终端';
   }
 
   private statusColor(): string {
-    if (this.hubMode) {
-      return this.hubConnected ? COLOR_OK : COLOR_MUTED;
-    }
-    return (this.chatConnected && this.agentConnected) ? COLOR_OK : COLOR_MUTED;
+    return this.hubConnected ? COLOR_OK : COLOR_MUTED;
   }
 
   private loginLabel(): string {
@@ -3211,7 +2691,7 @@ struct Index {
             .fontSize(DB_TEXT_TITLE_LARGE)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
-          Text(this.hubMode ? (this.hubConnected ? this.hubStatusText : '正在连接主终端…') : (this.chatConnected ? '云端连接正常' : '正在连接…'))
+          Text(this.hubConnected ? this.hubStatusText : '正在连接主终端…')
             .fontSize(DB_TEXT_CAPTION)
             .fontColor(COLOR_MUTED)
         }
@@ -3600,8 +3080,7 @@ struct Index {
                   Text('已过期')
                     .fontSize(DB_TEXT_SMALL)
                     .fontColor(COLOR_MUTED)
-                } else if (line.confirmStatus === 'pending' &&
-                  ((this.hubMode && this.hubConnected) || (!this.hubMode && this.isHolder()))) {
+                } else if (line.confirmStatus === 'pending' && this.hubConnected) {
                   Row({ space: DB_SPACE_SM }) {
                     Button('批准')
                       .height(36)
@@ -3624,7 +3103,7 @@ struct Index {
                     Blank()
                   }
                   .width('100%')
-                } else if (line.confirmStatus === 'pending' && this.hubMode && !this.hubConnected) {
+                } else if (line.confirmStatus === 'pending' && !this.hubConnected) {
                   Text('只读缓存 / 未连接主终端，无法提交确认')
                     .fontSize(DB_TEXT_SMALL)
                     .fontColor(COLOR_MUTED)
@@ -3755,7 +3234,7 @@ struct Index {
           ])
         TextInput({
           text: this.composeText,
-          placeholder: this.hubMode && !this.hubConnected
+          placeholder: !this.hubConnected
             ? '只读缓存 / 未连接主终端'
             : '@分身 查看磁盘占用'
         })
@@ -3763,7 +3242,7 @@ struct Index {
           .height(46)
           .backgroundColor(COLOR_SURFACE_CONTAINER)
           .borderRadius(DB_RADIUS_PILL)
-          .enabled(this.hubMode ? this.hubConnected : true)
+          .enabled(this.hubConnected)
           .onChange((value: string) => {
             this.composeText = value;
           })
@@ -3775,7 +3254,7 @@ struct Index {
           .backgroundColor(COLOR_PRIMARY)
           .fontColor(DB_COLOR_ON_PRIMARY)
           .borderRadius(DB_RADIUS_PILL)
-          .enabled(this.hubMode ? this.hubConnected : this.chatConnected)
+          .enabled(this.hubConnected)
           .onClick(() => {
             this.sendMessage();
           })
@@ -3960,21 +3439,9 @@ struct Index {
             .fontSize(DB_TEXT_TITLE_LARGE)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
-          Text('已配对主终端可走局域网 48987 /hub-link，跨网走云端 relay；云端不可达时仍可经 LAN 通信。')
+          Text('固定使用主终端 Hub：已配对主终端可走局域网 48987 /hub-link，跨网走云端 relay；云端不可达时仍可经 LAN 通信。')
             .fontSize(DB_TEXT_SMALL)
             .fontColor(COLOR_MUTED)
-          Text('接入模式')
-            .fontSize(DB_TEXT_SMALL)
-            .fontColor(COLOR_MUTED)
-          Select(this.hubModeOptions())
-            .selected(this.hubMode ? 1 : 0)
-            .value(this.hubMode ? 'Primary Hub' : '云端 Room（兼容）')
-            .width('100%')
-            .backgroundColor(COLOR_SURFACE_CONTAINER)
-            .borderRadius(DB_RADIUS_LG)
-            .onSelect((index: number) => {
-              this.hubMode = index === 1;
-            })
           Text('Hub ID')
             .fontSize(DB_TEXT_SMALL)
             .fontColor(COLOR_MUTED)

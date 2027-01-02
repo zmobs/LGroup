@@ -28,7 +28,6 @@ import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 import 'package:lgroup_app_kit/widgets/hub_device_panel.dart';
-import 'package:lgroup_app_kit/widgets/hub_pairing_panel.dart';
 import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 
 import 'bug_report_dialog.dart';
@@ -53,9 +52,7 @@ class SettingsPage extends StatefulWidget {
     this.onRequestUnlock,
     this.accountController,
     this.networkSupervisor,
-    this.hubEnabled = false,
     this.hubController,
-    this.appConfig,
     this.initialSection = SettingsSection.appearance,
   });
 
@@ -77,17 +74,11 @@ class SettingsPage extends StatefulWidget {
   /// 账号控制器：一键报障提交时用来取账号 access token 或本机终端凭据。
   final AccountController? accountController;
 
-  /// 统一网络通道监督器：设置页「网络通道」入口展示所有云端 WS / 共享聊天室 / 局域网通道。
+  /// 统一网络通道监督器：设置页「网络通道」入口展示 Hub 网络诊断状态。
   final NetworkChannelSupervisor? networkSupervisor;
 
-  /// Hub 模式开关：为 true 时设置页显示「主终端配对」分区。
-  final bool hubEnabled;
-
-  /// Hub 配对 / 信任管理控制器（Hub 模式由主壳传入 [HubChatController]）。
+  /// Hub 配对 / 信任管理控制器（由主壳传入 [HubChatController]）。
   final HubPairingController? hubController;
-
-  /// 配置读写实例；不注入时用 [AppConfig.instance]（测试可指向临时目录）。
-  final AppConfig? appConfig;
 
   /// 打开时默认选中的分区，便于外部入口（如顶部 LLM 状态灯）直达。
   final SettingsSection initialSection;
@@ -123,16 +114,6 @@ class _SettingsPageState extends State<SettingsPage> {
   late double _editorFontSize = EditorPreferences.instance.fontSize;
   late bool _showLineNumbers = EditorPreferences.instance.showLineNumbers;
   late SettingsSection _section = widget.initialSection;
-  late bool _hubEnabled = widget.hubEnabled;
-  bool _hubSwitchBusy = false;
-  bool _hubSwitchDirty = false;
-
-  AppConfig get _appConfig => widget.appConfig ?? AppConfig.instance;
-
-  List<SettingsSection> get _visibleSections => <SettingsSection>[
-    for (final section in SettingsSection.values)
-      if (widget.hubEnabled || section != SettingsSection.hub) section,
-  ];
 
   bool? _autoStart;
   bool _autoStartBusy = false;
@@ -157,9 +138,6 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    if (_section == SettingsSection.hub && !widget.hubEnabled) {
-      _section = SettingsSection.appearance;
-    }
     _loadAutoStart();
     _loadFileAssociation();
     _loadAutoBackup();
@@ -270,37 +248,6 @@ class _SettingsPageState extends State<SettingsPage> {
       _fileAssociationEnabled = value ? result.success : !result.success;
       _fileAssociationMessage = result.message;
     });
-  }
-
-  Future<void> _toggleHubEnabled(bool value) async {
-    if (_hubSwitchBusy || value == _hubEnabled) {
-      return;
-    }
-    setState(() => _hubSwitchBusy = true);
-    try {
-      await _appConfig.writeHubEnabled(value);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _hubEnabled = value;
-        _hubSwitchDirty = true;
-      });
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Hub',
-        '保存 hub.enabled 失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('保存 Hub 模式开关失败：$error');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _hubSwitchBusy = false);
-      }
-    }
   }
 
   Future<void> _loadAutoBackup() async {
@@ -425,7 +372,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 22),
-          for (final section in _visibleSections)
+          for (final section in SettingsSection.values)
             _SettingsNavItem(
               section: section,
               selected: section == _section,
@@ -488,13 +435,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildHub(ColorScheme scheme) {
     final controller = widget.hubController;
-    if (!widget.hubEnabled) {
-      return _InfoBanner(
-        scheme: scheme,
-        icon: Icons.info_outline_rounded,
-        text: '当前未启用主终端 Hub 模式。',
-      );
-    }
     if (controller == null) {
       return _InfoBanner(
         scheme: scheme,
@@ -508,7 +448,31 @@ class _SettingsPageState extends State<SettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        HubPairingPanel(controller: controller),
+        _SettingsCard(
+          scheme: scheme,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _SettingTitle(
+                    icon: Icons.hub_outlined,
+                    title: '主终端 Hub 身份',
+                    subtitle: '分身在「终端」页通过一次性加入码接入主终端；身份与服务状态由本机 Hub 维护。',
+                    scheme: scheme,
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText('Hub ID：${controller.hubId}'),
+                  const SizedBox(height: 4),
+                  SelectableText('Key ID：${controller.hubKeyId}'),
+                  const SizedBox(height: 4),
+                  SelectableText('公钥：${controller.hubPublicKey}'),
+                ],
+              ),
+            ),
+          ],
+        ),
         if (deviceController != null) ...<Widget>[
           const AppGap.lg(),
           HubDevicePanel(controller: deviceController),
@@ -643,35 +607,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SettingsCard(
-          scheme: scheme,
-          children: [
-            SwitchListTile(
-              key: const ValueKey('hub-enabled-switch'),
-              value: _hubEnabled,
-              onChanged: _hubSwitchBusy
-                  ? null
-                  : (value) => unawaited(_toggleHubEnabled(value)),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 4,
-              ),
-              secondary: _hubSwitchBusy
-                  ? const AppLoadingIndicator(
-                      size: AppLoadingSize.md,
-                      strokeWidth: 2,
-                    )
-                  : Icon(Icons.dns_outlined, size: 20, color: scheme.primary),
-              title: const Text('主终端 Hub 模式'),
-              subtitle: Text(
-                _hubSwitchDirty
-                    ? '已保存，重启应用后生效。'
-                    : '默认开启主终端本地 Hub 服务；关闭后兼容回退旧云端 Room 模式。修改需重启应用生效。',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
         _SettingsCard(
           scheme: scheme,
           children: [
@@ -1036,7 +971,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '网络通道',
               subtitle: widget.networkSupervisor == null
                   ? '网络通道监督器尚未就绪'
-                  : '查看云端 WS、共享聊天室、局域网直连状态并刷新',
+                  : '查看主终端 Hub 与 peer Link 网络诊断状态并刷新',
               onTap: () => unawaited(_openNetworkChannels()),
             ),
             _ActionTile(

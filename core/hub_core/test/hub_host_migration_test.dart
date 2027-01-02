@@ -428,13 +428,10 @@ void main() {
     addTearDown(client.close);
 
     final peerKeys = await HubIdentityKeys.generate();
-    await client.invoke(
-      'hub.peers.pair',
-      args: <String, dynamic>{
-        'peerId': 'peer_before',
-        'kind': 'satellite',
-        'publicKey': peerKeys.signingPublicKeyBase64,
-      },
+    daemon.peerStore!.pair(
+      peerId: 'peer_before',
+      kind: 'satellite',
+      publicKey: peerKeys.signingPublicKeyBase64,
     );
 
     final handoff = await client.invoke(
@@ -448,12 +445,8 @@ void main() {
 
     await expectLater(
       client.invoke(
-        'hub.peers.pair',
-        args: <String, dynamic>{
-          'peerId': 'peer_after',
-          'kind': 'satellite',
-          'publicKey': peerKeys.signingPublicKeyBase64,
-        },
+        'hub.satellites.create',
+        args: <String, dynamic>{'label': 'blocked', 'platform': 'linux'},
       ),
       throwsA(
         isA<HubControlException>()
@@ -487,21 +480,16 @@ void main() {
     final statusHandoff = _mapOf(status['handoff']);
     expect(statusHandoff['readOnly'], isTrue);
     expect(statusHandoff['state'], 'readonly');
-    final peers = await client.invoke('hub.peers.list');
-    expect(peers['peers'], hasLength(1));
+    expect(daemon.peerStore!.list(includeRevoked: true), hasLength(1));
 
     final cancelled = await client.invoke('hub.host.handoff.cancel');
     expect(cancelled['cancelled'], isTrue);
     expect(_mapOf(cancelled['handoff'])['readOnly'], isFalse);
     final after = await client.invoke(
-      'hub.peers.pair',
-      args: <String, dynamic>{
-        'peerId': 'peer_after',
-        'kind': 'satellite',
-        'publicKey': peerKeys.signingPublicKeyBase64,
-      },
+      'hub.satellites.create',
+      args: <String, dynamic>{'label': 'after', 'platform': 'linux'},
     );
-    expect(_mapOf(after['peer'])['peerId'], 'peer_after');
+    expect(_mapOf(after['satellite'])['label'], 'after');
 
     // 再次交接后重启：持久只读态阻止写入，且不会自动重开传输。
     await client.invoke('hub.host.handoff');
@@ -515,12 +503,8 @@ void main() {
     expect(_mapOf(restartedStatus['handoff'])['readOnly'], isTrue);
     await expectLater(
       restartedClient.invoke(
-        'hub.peers.pair',
-        args: <String, dynamic>{
-          'peerId': 'peer_restart',
-          'kind': 'satellite',
-          'publicKey': peerKeys.signingPublicKeyBase64,
-        },
+        'hub.satellites.create',
+        args: <String, dynamic>{'label': 'restart', 'platform': 'linux'},
       ),
       throwsA(
         isA<HubControlException>().having(
@@ -661,13 +645,8 @@ void main() {
     addTearDown(client.close);
     await expectLater(
       client.invoke(
-        'hub.peers.pair',
-        args: <String, dynamic>{
-          'peerId': 'peer_cli_blocked',
-          'kind': 'satellite',
-          'publicKey':
-              (await HubIdentityKeys.generate()).signingPublicKeyBase64,
-        },
+        'hub.satellites.create',
+        args: <String, dynamic>{'label': 'cli-blocked', 'platform': 'linux'},
       ),
       throwsA(
         isA<HubControlException>().having(

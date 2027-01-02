@@ -14,9 +14,7 @@ import '../services/apps/app_manager_service.dart';
 import '../services/apps/app_catalog_store.dart';
 import '../services/backup/backup_service.dart';
 import '../services/chat/account_controller.dart';
-import '../services/chat/chat_service.dart';
 import '../services/git_status_service.dart';
-import '../services/network/network_channel_supervisor.dart';
 import '../services/startup_service.dart';
 import '../services/update/app_update_controller.dart';
 import '../services/vault/vault_folder_service.dart';
@@ -41,9 +39,6 @@ class AppDependencies {
     this.appInvocation,
     this.appCatalog,
     this.accountController,
-    this.chatServiceProvider,
-    this.networkSupervisorProvider,
-    this.hubEnabled = false,
     this.onRequestUnlock,
     this.onDataDirectoryChanged,
     this.onPrepareDirectorySwitch,
@@ -87,18 +82,6 @@ class AppDependencies {
   /// 由组合根创建，账号对话框、用户聊天室、终端聊天室共用同一份：登录不再是某个
   /// 页面内部的状态。测试宿主没有账号能力时不注入，云端页面按「未登录」渲染。
   final AccountController? accountController;
-
-  /// 主终端合并云端连接提供者（聊天 + 执行共用一条 socket）。
-  ///
-  /// 由组合根注入；为空时首页退回自建连接，供测试 / 无组合根宿主使用。
-  final ChatService? Function()? chatServiceProvider;
-
-  /// 内置网络通道统一监督器提供者；由组合根注入，页面只读快照与触发刷新。
-  final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
-
-  /// 主终端中心化开关（`config.json` 的 `hub.enabled`）：开启后聊天页接主终端
-  /// 本地 Hub daemon，不再依赖云端账号/连接。
-  final bool hubEnabled;
 
   final Future<bool> Function()? onRequestUnlock;
   final Future<bool> Function(AppPaths paths)? onDataDirectoryChanged;

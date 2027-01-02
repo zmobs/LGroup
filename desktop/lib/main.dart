@@ -27,16 +27,10 @@ import 'package:lgroup_app_kit/core/editor_context_menu_registry.dart';
 import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
 import 'package:lgroup_app_kit/core/reminder_sources.dart';
 import 'package:lgroup_app_kit/core/secret_protector.dart';
-import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
-
-import 'screens/satellite_mode_console.dart';
-
 import 'package:lgroup_app_kit/data/core_reminder_repository.dart';
 import 'package:lgroup_app_kit/data/editor_preferences.dart';
 import 'package:lgroup_app_kit/data/reminder_repository.dart';
 import 'package:lgroup_app_kit/widgets/project_drop_overlay.dart';
-import 'package:lgroup_app_kit/data/agent_memory_store.dart';
-import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/app_paths.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
@@ -59,14 +53,10 @@ import 'package:lgroup_app_kit/services/calendar/workday_capability_service.dart
 import 'package:lgroup_app_kit/services/calendar/workday_local_collector.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
-import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
 import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
 import 'package:lgroup_app_kit/services/chat/launch_targets.dart';
-import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
 import 'package:lgroup_app_kit/services/chat/device_identity.dart';
-import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
-import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
 import 'package:lgroup_app_kit/services/cloudflare/owner_bootstrap_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
@@ -83,7 +73,6 @@ import 'package:lgroup_app_kit/services/data_query/data_query_executor.dart';
 import 'package:lgroup_app_kit/services/data_query/diary_query_executor.dart';
 import 'package:lgroup_app_kit/services/data_query/terminal_set_authorizer.dart';
 import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
-import 'package:lgroup_app_kit/services/device_task_registry.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
@@ -212,38 +201,8 @@ Future<void> _bootstrap(List<String> args) async {
   if (!AppLogger.instance.isReady) {
     await AppLogger.instance.init(paths.dataDirectory);
   }
-  var hubEnabled = true;
-  try {
-    final migrated = await AppConfig.instance.ensureHubEnabledMigrated();
-    if (migrated) {
-      AppLogger.instance.info('Hub', '旧配置未显式设置 hub.enabled，已迁移为默认开启 Hub 模式');
-    }
-  } catch (error, stackTrace) {
-    AppLogger.instance.warn(
-      'Hub',
-      '迁移 hub.enabled 默认值失败，按当前配置继续',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
-  try {
-    hubEnabled = await AppConfig.instance.readHubEnabled();
-  } catch (error, stackTrace) {
-    hubEnabled = true;
-    AppLogger.instance.warn(
-      'Hub',
-      '读取 hub.enabled 失败，按默认开启 Hub 模式处理',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
-  final startupPolicy = HubStartupPolicy(hubEnabled: hubEnabled);
-  AppLogger.instance.info(
-    'Hub',
-    hubEnabled ? '主终端模式：Hub（本地主终端服务）' : '主终端模式：兼容旧云端 Room（hub.enabled=false）',
-  );
-  // 聊天消息提醒：常驻连接到达的新消息在它这里合并成「提示音 + 托盘闪烁」。
-  // 必须在建 `RemoteBotAgent` 之前绑定：合并连接一建好就可能收到消息。
+  AppLogger.instance.info('Hub', '主终端模式：Hub（本地主终端服务）');
+  // 聊天消息提醒：到达的新消息在它这里合并成「提示音 + 托盘闪烁」。
   await ChatMessageAttention.instance.bind(paths.dataDirectory);
   // 大模型配置：把旧的单份配置一次性复制到两个内置 agent。锁箱也能迁移
   // （复制的是密文），失败只记日志，不阻塞启动。
@@ -263,22 +222,20 @@ Future<void> _bootstrap(List<String> args) async {
   // 主终端所有权只需输入一次管理员口令：启动时自动核对 owner，
   // 服务器明确未认领才补 claim，已认领给别的终端不抢占。属于可选云端基础设施：
   // 失败只记日志，不阻塞 Hub 或本地启动。
-  if (startupPolicy.startOptionalCloudInfra) {
-    unawaited(
-      runOptionalCloudInfra(
-        () =>
-            OwnerBootstrapService(dataDirectory: paths.dataDirectory)
-                .ensureOwner()
-                .then((_) {}),
-        onError: (error, stackTrace) => AppLogger.instance.warn(
-          'OwnerBootstrap',
-          '启动时核对主终端归属失败（可选云端基础设施，已忽略）',
-          error: error,
-          stackTrace: stackTrace,
-        ),
+  unawaited(
+    runOptionalCloudInfra(
+      () =>
+          OwnerBootstrapService(dataDirectory: paths.dataDirectory)
+              .ensureOwner()
+              .then((_) {}),
+      onError: (error, stackTrace) => AppLogger.instance.warn(
+        'OwnerBootstrap',
+        '启动时核对主终端归属失败（可选云端基础设施，已忽略）',
+        error: error,
+        stackTrace: stackTrace,
       ),
-    );
-  }
+    ),
+  );
   // 大模型请求记录落在日志目录，重启后仍能在插件页翻看上一次的 prompt。
   await LlmTraceStore.instance.init(paths.dataDirectory);
   // 设备能力开关：决定这台设备愿意接哪些只读/写动作，关闭的能力不会上报。
@@ -373,31 +330,6 @@ Future<void> _bootstrap(List<String> args) async {
   Iterable<ManagedApp> catalogProvider() =>
       AppCatalogRegistry.current?.subscribedApps ?? const <ManagedApp>[];
 
-  /// 上报投影用的完整应用目录（含未订阅应用，输出 disabledByAccount 状态）。
-  Iterable<ManagedApp> reportCatalogProvider() {
-    final store = AppCatalogRegistry.current;
-    if (store == null) {
-      return const <ManagedApp>[];
-    }
-    return <ManagedApp>[
-      for (final definition in store.libraryLatest) managedAppView(definition),
-    ];
-  }
-
-  /// 账号显式停用的应用：完整目录里未被订阅的应用。
-  Set<String>? disabledAppsProvider() {
-    final store = AppCatalogRegistry.current;
-    if (store == null) {
-      return null;
-    }
-    final subscribed = <String>{for (final app in store.subscribedApps) app.id};
-    return <String>{
-      for (final definition in store.libraryLatest)
-        if (!subscribed.contains(definition.id)) definition.id,
-    };
-  }
-
-  final appInstallStatuses = <String, AppInstallStatus>{};
   final appInvocation = AppInvocationService(
     appManager,
     catalogProvider: catalogProvider,
@@ -424,29 +356,13 @@ Future<void> _bootstrap(List<String> args) async {
     ),
   );
 
-  // 统一只读任务快照：机器人与任务页共用同一份归一化视图。
-  final taskRegistry = DeviceTaskRegistry(
-    scheduler: AutomationTaskScheduler.instance,
-    reminders: reminders,
-    autoBackup: autoBackup,
-  );
-
   // 只读查询注册表：日记、音乐走配对名额授权 + 本机只读仓库。
   // 资料箱执行器待接入后在此 register，frame 路由无需再改。
   DataQueryRegistry buildDataQueryRegistry(AppPaths targetPaths) {
+    // 旧云端名额查询已随主终端中心化移除；远端只读查询暂不授权，
+    // 后续按 Hub 本地信任/分身记录提供授权真源。
     final authorizer = TerminalSetAuthorizer(
-      loadAllowed: () async {
-        final credentials = await ChatCredentialsStore(
-          targetPaths.dataDirectory,
-        ).read();
-        if (credentials == null) {
-          return const <String>{};
-        }
-        final slots = await PairingService().readSlots(
-          credentials: credentials,
-        );
-        return allowedTerminalIdsFromSlots(slots, credentials.terminalId);
-      },
+      loadAllowed: () async => const <String>{},
     );
     final diaryRepository = DiaryRepository(targetPaths.diaryDirectory);
     return DataQueryRegistry()..register(
@@ -457,88 +373,11 @@ Future<void> _bootstrap(List<String> args) async {
     );
   }
 
-  // 主终端类别与桌面分身模式状态；数据目录切换后由新代理继续写入同一个 notifier。
-  final desktopPrimaryState = ValueNotifier<ChatPrimaryState>(
-    ChatPrimaryState.none,
-  );
-
-  // 常驻执行代理：绑定某台设备的 remote bot 由它把任务真正做掉。
-  // 没申领凭据时不会建连接；申领/换地址后由内部轮询自动接上。
-  RemoteBotAgent buildRemoteBotAgent({
-    required AppPaths targetPaths,
-    required AppManagerService manager,
-    required AppInvocationService invocation,
-    required DataQueryRegistry registry,
-  }) {
-    return RemoteBotAgent(
-      dataDirectory: targetPaths.dataDirectory,
-      appManager: manager,
-      appInvocation: invocation,
-      appCatalogProvider: catalogProvider,
-      installStatusCache: appInstallStatuses,
-      capabilities: BotCapabilities(
-        dataDirectory: targetPaths.dataDirectory,
-        capabilitySettings: BotCapabilitySettings.instance,
-        reminderService: reminders,
-        taskRegistry: taskRegistry,
-        backupServiceProvider: () => autoBackup.backupService,
-        appInvocation: invocation,
-        appCatalogProvider: catalogProvider,
-        appReportCatalogProvider: reportCatalogProvider,
-        disabledAppsProvider: disabledAppsProvider,
-        installStatusesProvider: () => appInstallStatuses,
-      ),
-      writePolicy: BotWritePolicy.instance,
-      dataQueryRegistry: registry,
-      // 主终端大脑侧长期记忆：与聊天页共用同一实例（按路径缓存），
-      // 按 bot id 隔离 scope；分身端不装配。
-      memoryStore: AgentMemoryStore.shared(config: AppConfig.instance),
-      // 工程记忆：远程任务带 projectId 时按工程注入偏好 / 步骤。
-      projectMemoryStore: ProjectMemoryStore(
-        rootDirectory: targetPaths.dataDirectory,
-      ),
-      // 主终端：聊天与执行共用一条 socket（roles=agent+chat），首页 / 聊天页
-      // 拿到的就是这个 ChatService，不再各自建连接。
-      mergeChatConnection: true,
-      onPrimaryStateChanged: (state) => desktopPrimaryState.value = state,
-      // 消息提醒挂在 App 级常驻连接上：页面没打开也能收到。
-      onIncomingMessage: ChatMessageAttention.instance.handleIncoming,
-    );
-  }
-
   final dataQueryRegistry = buildDataQueryRegistry(paths);
-  RemoteBotAgent? remoteBotAgent;
-  if (startupPolicy.startRemoteBotAgent) {
-    remoteBotAgent = buildRemoteBotAgent(
-      targetPaths: paths,
-      manager: appManager,
-      invocation: appInvocation,
-      registry: dataQueryRegistry,
-    );
-    try {
-      await remoteBotAgent.start();
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'RemoteBot',
-        '启动远程机器人代理失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-    // 能力开关变化后重新向服务端注册，让设备名册与实际能力保持一致。
-    BotCapabilitySettings.instance.addListener(() {
-      unawaited(remoteBotAgent!.refreshRegistration());
-    });
-    // 可启动程序清单变了，`app.launch` 的说明与参数也要跟着重新上报。
-    LaunchTargetStore.instance.addListener(() {
-      unawaited(remoteBotAgent!.refreshRegistration());
-    });
-  } else {
-    AppLogger.instance.info(
-      'Hub',
-      'Hub 模式：跳过旧云端 RemoteBotAgent / 账号聊天连接 / 云端网络监督器与旧 LAN 直连协调器',
-    );
-  }
+  AppLogger.instance.info(
+    'Hub',
+    'Hub 模式：不启动旧云端 RemoteBotAgent / 账号聊天连接 / 云端网络监督器与旧 LAN 直连协调器',
+  );
 
   // 自动化任务只依赖配置目录和本地网络；没有任务时不会创建 QuickJS 引擎。
   final automation = AutomationTaskScheduler.instance;
@@ -566,8 +405,6 @@ Future<void> _bootstrap(List<String> args) async {
   // 以及三个按数据目录落盘的设置单例。
   Future<void> rebindRuntime(AppPaths newPaths) async {
     try {
-      await remoteBotAgent?.stop();
-      remoteBotAgent = null;
       await AppLogger.instance.init(newPaths.dataDirectory);
       await PrimaryCtlService.instance.rebind(newPaths.dataDirectory);
       await LlmTraceStore.instance.init(newPaths.dataDirectory);
@@ -603,16 +440,6 @@ Future<void> _bootstrap(List<String> args) async {
       automation.diaryContentReader = DiaryRepository(newPaths.diaryDirectory)
           .contentFor;
       automation.appInvocationProvider = () => invocation;
-
-      if (startupPolicy.startRemoteBotAgent) {
-        remoteBotAgent = buildRemoteBotAgent(
-          targetPaths: newPaths,
-          manager: manager,
-          invocation: invocation,
-          registry: buildDataQueryRegistry(newPaths),
-        );
-        await remoteBotAgent!.start();
-      }
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Runtime',
@@ -882,37 +709,7 @@ Future<void> _bootstrap(List<String> args) async {
       appInvocation: appInvocation,
       attentionRules: attentionRules,
       attentionDelivery: attentionDelivery,
-      // 旧云端模式：组合根持有唯一的合并云端连接；数据目录切换后
-      // remoteBotAgent 会被替换，闭包读取最新实例。Hub 模式不注入旧连接。
-      chatServiceProvider: startupPolicy.useHubClient
-          ? null
-          : () => remoteBotAgent!.chatService,
-      networkSupervisorProvider: startupPolicy.useHubClient
-          ? null
-          : () => remoteBotAgent!.networkSupervisor,
-      hubEnabled: hubEnabled,
-      primaryState: desktopPrimaryState,
-      onRespondPrimaryFollow: startupPolicy.startRemoteBotAgent
-          ? (accepted) =>
-                remoteBotAgent!.respondPrimaryFollow(accepted: accepted)
-          : null,
-      satelliteConsoleBuilder: startupPolicy.startRemoteBotAgent
-          ? (context) => SatelliteModeConsole(
-              primaryState: desktopPrimaryState,
-              taskFeed: remoteBotAgent!.taskFeed,
-              delegatedTaskFeed: remoteBotAgent!.delegatedTaskFeed,
-              executorConflict: remoteBotAgent!.executorConflict,
-              delegatedState: remoteBotAgent!.delegatedState,
-              delegatedError: remoteBotAgent!.delegatedError,
-              delegatedWorkerVersion: remoteBotAgent!.delegatedWorkerVersion,
-              onExit: () =>
-                  remoteBotAgent!.respondPrimaryFollow(accepted: false),
-            )
-          : null,
       onRuntimeDataDirectoryChanged: rebindRuntime,
-      onAppCatalogChanged: startupPolicy.startRemoteBotAgent
-          ? () => unawaited(remoteBotAgent!.refreshRegistration())
-          : null,
     ),
   );
 }

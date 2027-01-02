@@ -28,8 +28,8 @@ class _DeviceDraft {
 /// 设备名册本地管理面板（Hub 模式设置页「主终端配对」分区内）。
 ///
 /// 展示名册设备的名称 / 平台 / 版本 / 在线状态 / 可用传输，并可编辑
-/// 审批模式与 allowWriteAuto / allowMediumAuto（`hub.device.upsert`），
-/// 保存后刷新；移除设备走二次确认（`hub.device.remove`）。
+/// 审批模式与 allowWriteAuto / allowMediumAuto（`hub.satellites.update`），
+/// 保存后刷新；移除设备走二次确认（`hub.satellites.remove`）。
 class HubDevicePanel extends StatefulWidget {
   const HubDevicePanel({super.key, required this.controller});
 

@@ -60,7 +60,7 @@
 | [host-component-adr.md](./host-component-adr.md) | 可选系统组件 ADR：component 分类、复用便携安装器、`media.*` 宿主动作、LGPL 许可证与分发 | 已接受（P0/P1 已实施） |
 | [plugin-remoteization-matrix.md](./plugin-remoteization-matrix.md) | 15 个插件远端化矩阵：T1/T2/T3 能力分层、逐插件结论与分批估时 | 分析稿（2026-12-13） |
 | [plugin-ui-runtime.md](./plugin-ui-runtime.md) | 插件 UI 运行时选型：HTML/WebView vs DSL/QuickJS，Weex 式渲染层与 JS 层分离 | 分析稿（DSL 路线已采用） |
-| [terminal-management.md](./terminal-management.md) | 终端管理：终端平台是唯一入口、一台设备 = 一个名额 = 一个实例、席位账本 / 原子配额、状态到动作的对应表与配对码面板规则 | 现行（2026-12-14） |
+| [terminal-management.md](./terminal-management.md) | 终端管理（历史：旧云端席位 / 6 位码配对；桌面已固定 Hub 模式，当前实现见 [primary-hub-satellite-unification.md](./primary-hub-satellite-unification.md)） | 历史（2026-12 记录，Hub 收敛后旧 UI 已删除） |
 | [pixel-avatar.md](./pixel-avatar.md) | 内置像素头像：资源、id 白名单、终端头像与账号头像两条链路、渲染与测试 | 现行（2026-12-14） |
 | [headless-agent-design.md](./headless-agent-design.md) | 无头 Agent 子包：独立产物边界、CLI/凭据口令加密/协议帧、只读能力白名单、systemd 部署与当前限制（轮换推送已按新文档删除） | 历史背景（已被架构稿取代） |
 | [headless-agent-architecture.md](./headless-agent-architecture.md) | 无头 Agent 目标架构：纯 Dart 核心 + CLI/Flutter 宿主、能力注册表与平台裁剪、控制面凭据、迁移阶段 P0–P6 | 设计稿（当前实现为 `agent/` 单包；拆分试做在 `refactor/agent-core` 分支） |

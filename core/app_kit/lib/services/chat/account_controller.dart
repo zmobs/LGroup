@@ -13,8 +13,6 @@ import 'account_service.dart';
 import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'device_identity.dart';
-import 'enroll_service.dart';
-import 'pairing_service.dart';
 import 'shared_room_connection_controller.dart';
 import '../plugins/plugin_account_inventory.dart';
 import 'terminal_provision_service.dart';
@@ -52,20 +50,15 @@ class AccountController extends ChangeNotifier {
     TerminalProvisionService? provisionService,
     ChatCredentialsStore? credentialsStore,
     DeviceIdentityService? deviceIdentity,
-    PairingService? pairingService,
     ArtifactIndexService? artifactService,
-    EnrollService? enrollService,
   }) : _account =
            accountService ?? AccountService(dataDirectory: dataDirectory),
        _provision = provisionService ?? TerminalProvisionService(),
        _credentials = credentialsStore ?? ChatCredentialsStore(dataDirectory),
-       _deviceIdentity = deviceIdentity ?? DeviceIdentityService(dataDirectory),
-       _pairing = pairingService,
-       _enroll = enrollService {
+       _deviceIdentity = deviceIdentity ?? DeviceIdentityService(dataDirectory) {
     _data = AccountDataStore(
       dataDirectory: dataDirectory,
       account: _account,
-      pairingService: pairingService,
       artifactService: artifactService,
       credentialsLoader: () async => _terminal,
     );
@@ -78,10 +71,6 @@ class AccountController extends ChangeNotifier {
   final TerminalProvisionService _provision;
   final ChatCredentialsStore _credentials;
   final DeviceIdentityService _deviceIdentity;
-  final PairingService? _pairing;
-  final EnrollService? _enroll;
-  PairingService? _managedPairing;
-  EnrollService? _managedEnroll;
   late final AccountDataStore _data;
   late final SharedRoomConnectionController _sharedRoom =
       SharedRoomConnectionController(_account);
@@ -388,133 +377,6 @@ class AccountController extends ChangeNotifier {
   /// 挂接聊天连接，把设备能力/群列表快照写进统一读模型。
   void attachChat(ChatController? chat) => _data.attachChat(chat);
 
-  PairingService get _pairingClient =>
-      _pairing ?? (_managedPairing ??= PairingService());
-
-  EnrollService get _enrollClient =>
-      _enroll ?? (_managedEnroll ??= EnrollService());
-
-  ChatCredentials _requireTerminal() {
-    final current = _terminal;
-    if (current == null) {
-      throw const PairingException('本机终端凭据未就绪');
-    }
-    return current;
-  }
-
-  Future<TerminalSlot?> createSlot({
-    required String label,
-    required String platform,
-    bool chatEnabled = true,
-    String approvalMode = 'confirm',
-    bool allowWriteAuto = false,
-    bool allowMediumAuto = false,
-    Map<String, String>? extra,
-  }) async {
-    final created = await _pairingClient.createSlot(
-      credentials: _requireTerminal(),
-      label: label,
-      platform: platform,
-      chatEnabled: chatEnabled,
-      approvalMode: approvalMode,
-      allowWriteAuto: allowWriteAuto,
-      allowMediumAuto: allowMediumAuto,
-      extra: extra,
-    );
-    await _data.refreshSlots();
-    return created;
-  }
-
-  Future<void> updateSlot({
-    required String slotId,
-    required String label,
-    required String platform,
-    bool? chatEnabled,
-    String? approvalMode,
-    bool? allowWriteAuto,
-    bool? allowMediumAuto,
-    Map<String, String>? extra,
-    String? room,
-  }) async {
-    await _pairingClient.updateSlot(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      label: label,
-      platform: platform,
-      chatEnabled: chatEnabled,
-      approvalMode: approvalMode,
-      allowWriteAuto: allowWriteAuto,
-      allowMediumAuto: allowMediumAuto,
-      extra: extra,
-      room: room,
-    );
-    await _data.refreshSlots();
-  }
-
-  Future<void> unbindSlot(String slotId, {String? room}) async {
-    await _pairingClient.unbindSlot(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      room: room,
-    );
-    await _data.refreshSlots();
-  }
-
-  Future<void> restoreSlot(String slotId, {String? room}) async {
-    await _pairingClient.restoreSlot(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      room: room,
-    );
-    await _data.refreshSlots();
-  }
-
-  Future<void> deleteSlot(String slotId, {String? room}) async {
-    await _pairingClient.deleteSlot(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      room: room,
-    );
-    await _data.refreshSlots();
-  }
-
-  Future<String> rotateSlot(String slotId, {String? room}) async {
-    final token = await _pairingClient.rotateSlot(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      room: room,
-    );
-    await _data.refreshSlots();
-    return token;
-  }
-
-  Future<PairingCode> createPairingCode(String slotId, {String? room}) async {
-    final code = await _pairingClient.createCode(
-      credentials: _requireTerminal(),
-      slotId: slotId,
-      room: room,
-    );
-    await _data.refreshSlots();
-    return code;
-  }
-
-  Future<EnrollInvite> createEnrollInvite({
-    bool autoApprove = true,
-    bool sshEnabled = true,
-    String sshPublicKey = '',
-    String slotId = '',
-  }) async {
-    final invite = await _enrollClient.createInvite(
-      credentials: _requireTerminal(),
-      autoApprove: autoApprove,
-      sshEnabled: sshEnabled,
-      sshPublicKey: sshPublicKey,
-      slotId: slotId,
-    );
-    await _data.refreshSlots();
-    return invite;
-  }
-
   Future<({bool already, int balance})> checkIn() async {
     final result = await _account.checkIn();
     await _data.refreshCredits();
@@ -677,8 +539,6 @@ class AccountController extends ChangeNotifier {
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
     _provision.close();
-    _managedPairing?.close();
-    _managedEnroll?.close();
     super.dispose();
   }
 }

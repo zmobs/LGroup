@@ -107,12 +107,12 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 
 ### 3.4 `desktop`
 
-- `lib/main.dart`：读取 `hub.enabled` 传入 `LGroupApp`；注册 `buildHubCtlCommands()`。
-- `lib/app.dart` / `core/app_kit/lib/composition/app_scope.dart`：`hubEnabled` 透传。
-- `lib/screens/home_shell.dart`：Hub 模式创建 `HubChatController` + 自有 `NetworkChannelSupervisor`（传入 `hub.diagnosticSnapshot`）；跳过云端账号门禁（`_sectionRequiresAccount`）与 `_syncAccountChatConnection`；终端页用 Hub 模式监督器；设置页注入 `hubEnabled` / `hubController`。
-- `lib/screens/chat_page.dart`：Hub 模式不本地重跑 `@助手`；未连接提示改「未连接主终端 / 未连接到主终端服务」。
-- `lib/screens/settings_page.dart`：Hub 模式设置页新增「主终端配对」分区（`SettingsSection.hub`），内嵌 `core/app_kit/lib/widgets/hub_pairing_panel.dart`：展示 Hub ID / Key ID / 公钥与复制、配对引导、手动添加设备 pin、列出已配对终端（在线 / 传输 / 已撤销）、撤销与移除（`showAppConfirm` 二次确认）；非 Hub 模式隐藏该分区。
-- `core/app_kit/lib/services/hub/hub_pairing_controller.dart` + `hub_chat_controller.dart`：控制器新增 `hubPeers` / `hubPeersLoaded` / `hubPeersLoading` / `hubPeersError` / `hubPeerActionError` / `refreshHubPeers`（合并 `hub.peers.list` 与 `hub.link.status`，监听 SSE `peers.updated` / `link.changed` 自动刷新），pair/revoke/remove 成功后刷新缓存并暴露错误；原有 `listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer` / `hubPublicKey` 保持兼容。
+- `lib/main.dart`：固定 Hub 模式，不再读取 `hub.enabled`，不构造/启动旧 `RemoteBotAgent` 与旧云端连接；只保留可选云端基础设施并注册 `buildHubCtlCommands()`。
+- `lib/app.dart` / `core/app_kit/lib/composition/app_scope.dart`：已移除 `hubEnabled` / `chatServiceProvider` / `networkSupervisorProvider` 透传。
+- `lib/screens/home_shell.dart`：固定创建 `HubChatController` + 自有 `NetworkChannelSupervisor`（传入 `hub.diagnosticSnapshot`）；不跟随云端账号建立聊天连接、不注册 `SharedRoomChannel` 与云端会话指标；终端页只走 Hub 分身列表；设置页固定注入 `hubController`。
+- `lib/screens/chat_page.dart`：Hub 模式下不本地重跑 `@助手`；未连接提示改「未连接主终端 / 未连接到主终端服务」。
+- `lib/screens/settings_page.dart`：设置页固定提供「主终端配对」分区（`SettingsSection.hub`），展示 Hub 身份卡，并挂载 `hub_device_panel.dart` 的 `HubDevicePanel`；不再有 Hub 模式开关。
+- `core/app_kit/lib/services/hub/hub_pairing_controller.dart` / `hub_device_controller.dart` + `hub_chat_controller.dart`：控制器通过 `hub.satellites.list/update/remove` 投影分身与设备状态，向下兼容 `HubPairingController`（身份 / 链路）与 `HubDeviceManagementController`（设备名册 / 策略）。
 - 配对契约与 worker/安装脚本待配合项见 `doc/primary-hub-pairing.md`。
 - `doc/cli-first.md` 已补 `hub` 域表。
 - 构建脚本：`desktop/scripts/build_hub_cli.{ps1,sh}` → `desktop/dist/hub/bin/lgroup-hub(+lib)`。
@@ -128,7 +128,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   2. 测试里 `HubDaemon(enableChat: false)` 不会注册 `chat.*` 命令；需要聊天命令的测试必须用默认 `enableChat: true`。
   3. `HubDaemon` 默认 `enableLanDiscovery = false`、`enableLanInbound = false`（避免测试绑端口/多播）；`hub_cli serve` 传 `true`。
   4. Hub 客户端 `HubChatController.uploadFile` 走回环 `attachment.put`（本机同数据目录），不是跨网分块/R2；跨网链路的 blob 分块是 `HubBlobTransferService`，两者独立。
-  5. 桌面 `home_shell` Hub 模式创建的 `NetworkChannelSupervisor` 拥有空 channels + `hubStatusProvider`；不要和 `RemoteBotAgent` 的云端监督器重复写同一个 `status.json`（Hub 模式使用 `_hubNetworkSupervisor` 优先）。
+  5. 桌面 `home_shell` 创建的 `NetworkChannelSupervisor` 拥有空 channels + `hubStatusProvider`；旧云端监督器已移除，`status.json` 只由 Hub 监督器写入。
   6. 工作区里出现过与本次无关的 `desktop/native/` 未跟踪目录和并行修改的 backup/browser 文件，提交时只 `git add` 本任务文件，不要顺手带上。
   7. 修改 `chat_core`/`runtime_core` 后按 AGENTS 要求同步 worker 仓副本（`lg-agent-worker/tool/sync_packages.*`）；目前新 `hub_core` 尚未加入 worker 同步列表/依赖。
 
@@ -140,8 +140,8 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - ~~安装脚本自动编排调用 `hub pair`~~ 已完成：worker `agent/deploy/{install.sh,macos/install.sh,windows/install.ps1}` 解析 Hub pair 参数并在安装后调用 `dobuilder-agent hub pair` 写入 `<实例目录>/hub/pin.json`；可选 relay/backup/blob-stage 参数透传为服务环境变量/启动器。桌面 Hub 模式终端页（`terminal_platforms_page.dart` + `hub_install_pair_command.dart`）从 `hub.status`/Hub 配置生成带 Hub 参数的一键安装/配对命令，Hub 未运行给出引导。
    - 遗留：`lg-server/src/artifact_install.ts` 远端包装脚本尚需接受/透传 Hub 参数（或调用 `hub pair`）；一次性配对码会合端点；worker Dart 侧消费 `DOBUILDER_HUB_RELAY_*`/`BACKUP_*` 环境变量（当前 HubLink 仍以 LAN 为主）。
 2. **配对 / 信任管理入口**
-   - ~~桌面 UI 配对 & 撤销入口~~ 已完成：Hub 模式设置页「主终端配对」分区（`hub_pairing_panel.dart`）展示 Hub 公钥/配对引导、手动添加设备 pin、已配对终端列表（在线 / 传输）与撤销/移除二次确认；`HubChatController` 补齐 peers 列表状态、SSE 刷新与动作错误。
-    - ~~安装脚本 + 配对码会合后自动写入客户端 pin Hub 公钥~~ 已完成客户端侧：安装脚本自动 `hub pair`，桌面 Hub 模式生成带 Hub ID/公钥/Key ID 与可选 relay/backup 参数的安装配对命令；Hub 侧设备公钥仍需本页手动配对或后续一次性邀请码自动写入 `hub.peers.pair`。契约见 `doc/primary-hub-pairing.md`。
+   - ~~桌面 UI 配对 & 撤销入口~~ 已完成并收敛：`hub_pairing_panel.dart` 已删除；设置页「主终端配对」改为 Hub 身份卡 + `HubDevicePanel`，终端页分身列表经 `hub.satellites.*` 管理（创建 / 换 join code / 撤销 / 恢复 / 移除）。
+    - ~~安装脚本 + 配对码会合后自动写入客户端 pin Hub 公钥~~ 已完成客户端侧：安装脚本自动 `hub pair`，桌面 Hub 模式生成带 Hub ID/公钥/Key ID、join code 与可选 relay/backup 参数的安装配对命令；设备接入由 Hub 本地一次性 join code 在 HubLink 首帧完成双向 pin（旧 `hub.peers.pair` 已移除）。契约见 `doc/primary-hub-pairing.md`。
     - 同网二维码离线配对可选（未做）。
 3. **Desktop Hub 客户端剩余接线**
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
@@ -164,16 +164,17 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - ~~`lg-server` `/api/hub/relay` + `RelayHub` DO~~ 已完成（`hub_relay.ts`，测试 6 项）。
 - ~~R2 临时加密投递（方案 A）+ blob ticket~~ 服务端与 Hub 侧客户端已完成：`0055_hub_blob_tickets.sql`、`/api/hub/blobs/stage*`（一次性 PUT/GET、TTL、大小/绑定校验、scheduled 清理）、`HubBlobStagingClient`（`HUBBLOB1` 分块 AES-256-GCM，明文/密钥不交云端）；部署前需执行 D1 迁移；遗留端到端自动编排接线。
 - 可选加密备份（默认关闭，`backup_outbox`/`backup_state` 表已有）；
-- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub：`hub.enabled` 缺省为 `true`（未显式写入/读取失败安全默认开启并记日志；首次启动迁移旧配置显式写 `true`）；显式 `hub.enabled=false` 保留为兼容回退旧云端 Room 模式开关（设置页「启动与后台」可切换，重启生效）。Hub 未运行/未安装时主界面顶部显示安装/启动引导条（`HubServiceBanner`），不静默回落云端 Room；ChatPage 在 Hub 模式下忽略云端账号登录态变化，避免被踢回登录页。
-- ~~Hub 模式启动与旧云端路径收敛（2026-12-31）~~ 已完成：
-  - `main.dart` 在启动早期（创建任何代理/连接前）读取 `hub.enabled` 并生成 `HubStartupPolicy`；Hub 模式不构造/启动 `RemoteBotAgent`（即不启动进程内执行代理、账号聊天连接驱动、云端 `NetworkChannelSupervisor` 与旧 `LanDirectCoordinator`），不注入旧云端 `chatServiceProvider` / `networkSupervisorProvider` / 设备档案重注册回调；数据目录切换重绑也跳过 `RemoteBotAgent`。
+- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，固定 Hub 模式：桌面/共享层已删除 `hub.enabled` 配置读写、设置页开关与 `HubStartupPolicy` 旧分支，不再存在旧云端 Room 回退模式。Hub 未运行/未安装时主界面顶部显示安装/启动引导条（`HubServiceBanner`），不回落云端 Room；ChatPage 忽略云端账号登录态变化，避免被踢回登录页。
+- ~~Hub 模式启动与旧云端路径收敛（2026-12-31，2027-01 完成清理）~~ 已完成：
+  - `main.dart` 固定 Hub 模式；不构造/启动 `RemoteBotAgent`（进程内执行代理、账号聊天连接驱动、云端 `NetworkChannelSupervisor` 与旧 `LanDirectCoordinator`），不注入旧 `chatServiceProvider` / `networkSupervisorProvider` / 设备档案重注册回调；数据目录切换重绑也不涉及 `RemoteBotAgent`。
   - 账号 / 应用市场 / 插件清单同步等云端能力仍作为可选基础设施异步运行；统一经 `runOptionalCloudInfra` 吞掉异常并记日志，不参与 Hub 在线/Task 门禁、失败不阻塞 Hub。
-  - `HomeShell` Hub 模式不把 Hub 连接挂到云端账号数据读模型（`attachChat(null)`）、不注册旧 `SharedRoomChannel` 与 `cloud.connection` 会话指标；`cloud` / `satelliteDialog` / `terminalPlatforms` 分区不要求云端账号登录（`terminalPlatforms` 可直接打开 Hub 配对/设备页）。
+  - `HomeShell` 不把 Hub 连接挂到云端账号数据读模型（`attachChat(null)`）、不注册旧 `SharedRoomChannel` 与 `cloud.connection` 会话指标；`cloud` / `satelliteDialog` / `terminalPlatforms` 分区不要求云端账号登录（`terminalPlatforms` 直接打开 Hub 分身页）。
+  - 终端页已改为 Hub-only：旧席位 / `terminal_slots` / `PairingService` 发码 UI、`pairing_code_panel.dart` / `enroll_install_panel.dart` / `install_command_panel.dart` / `terminal_slot_editor_dialog.dart` / `terminal_extra_dialog.dart` 及旧测试已删除；Hub 安装命令继续复用 `core/satellite_core` 的 `buildInstallCommand` / `buildJoinCommand`。
   - `LanDirectCoordinator` 标 `@Deprecated`，`runtime_core/lib/src/lan_direct_host.dart` 标注已退役仅兼容旧模式；Hub 模式不创建、不调用任何旧 LAN 票据/协调器入口。
-  - 策略与测试：`core/app_kit/lib/services/hub/hub_startup_policy.dart`、`core/app_kit/test/hub_startup_policy_test.dart`（覆盖 Hub 不启动旧云端路径、分区门禁、可选基础设施失败不抛不阻塞、旧模式行为不回归）。
+  - 策略与测试：`core/app_kit/lib/services/hub/hub_startup_policy.dart`、`core/app_kit/test/hub_startup_policy_test.dart`（只保留 Hub 固定策略、分区门禁、可选基础设施失败不抛不阻塞）。
 
 ### P5 / 其他
 
 - ~~客户端持久只读缓存~~ 已完成桌面 Hub 客户端：`HubClientCacheStore`（`<数据目录>/hub_client_cache/`，按 hubId 隔离、schema 版本、跨进程锁 + 原子写、字节/数量上限、7 天 TTL、损坏忽略、`clearLocalCache` 隐私清理）；`HubChatController` 连接正常时增量缓存最近大厅/主题消息（含附件元数据/卡片字段）、主题、设备/助手名册，不可达时加载只读缓存并禁写，恢复后以权威数据刷新并清理过期缓存；ChatPage 展示「只读缓存 / 主终端服务未运行」标识与引导并禁用发送/派发/确认/撤回/写主题等写操作。测试见 `core/app_kit/test/hub_client_cache_test.dart`、`hub_chat_controller_test.dart`、`desktop/test/chat_page_hub_cache_test.dart`。
 - Host 迁移、系统推送、本地静态加密评估、附件备份。
-- 剩余 §10：`lgctl hub sync [--flush]`、`lgctl hub backup ...`、更多界面文案清理（首页顶部云端灯/终端页仍读云端通道状态；Hub 模式可继续收敛）。
+- 剩余 §10：`lgctl hub sync [--flush]`、`lgctl hub backup ...`、更多界面文案清理（首页顶部已只显示主终端 Hub 灯，终端页已只读 Hub 状态）。

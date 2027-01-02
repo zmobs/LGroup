@@ -92,9 +92,8 @@ List<CtlCommand> buildHubCtlCommands() {
       run: (client, context) async {
         final flush = context.boolArg('flush');
         final status = await client.status();
-        final trustedPeers = await client.invoke('hub.peers.list');
+        final satellites = await client.invoke('hub.satellites.list');
         final links = await client.invoke('hub.link.status');
-        final devices = await client.invoke('hub.devices.list');
         final tasks = await client.invoke(
           'task.list',
           args: <String, dynamic>{'limit': 100},
@@ -130,204 +129,13 @@ List<CtlCommand> buildHubCtlCommands() {
           'synced': true,
           'hubId': status['hubId'] ?? '',
           'alive': status['alive'] ?? true,
-          'peers': trustedPeers['peers'] ?? <Object?>[],
+          'satellites': satellites['satellites'] ?? <Object?>[],
           'links': rawLinks ?? <Object?>[],
-          'devices': devices['devices'] ?? <Object?>[],
           'tasks': tasks['tasks'] ?? <Object?>[],
           'pendingConfirmations': pending['confirmations'] ?? <Object?>[],
           'flushed': flushResult != null,
           'flush': ?flushResult,
         };
-      },
-    ),
-    command(
-      name: 'hub.peers',
-      action: 'peers',
-      summary: '列出已配对终端 pin 与当前在线链路（LAN / relay）',
-      risk: CtlRisk.read,
-      params: _schema(<String, Object?>{
-        'includeRevoked': <String, Object?>{'type': 'boolean'},
-      }),
-      run: (client, context) async {
-        final trusted = await client.invoke(
-          'hub.peers.list',
-          args: <String, dynamic>{
-            'includeRevoked': context.boolArg('includeRevoked'),
-          },
-        );
-        final links = await client.invoke('hub.link.status');
-        return <String, Object?>{
-          'peers': trusted['peers'] ?? <Object?>[],
-          'links': links['peers'] ?? <Object?>[],
-        };
-      },
-    ),
-    command(
-      name: 'hub.pair',
-      action: 'pair',
-      summary:
-          '写入已配对终端 pin（peerId / kind / publicKey，可选 name / platform / profile）',
-      risk: CtlRisk.write,
-      params: _schema(
-        <String, Object?>{
-          'peerId': <String, Object?>{'type': 'string', 'minLength': 1},
-          'kind': <String, Object?>{'type': 'string', 'minLength': 1},
-          'publicKey': <String, Object?>{'type': 'string', 'minLength': 1},
-          'keyId': <String, Object?>{'type': 'string'},
-          'name': <String, Object?>{'type': 'string'},
-          'platform': <String, Object?>{'type': 'string'},
-          'profile': <String, Object?>{
-            'type': 'object',
-            'additionalProperties': true,
-          },
-        },
-        required: <String>['peerId', 'kind', 'publicKey'],
-      ),
-      run: (client, context) async {
-        final args = <String, dynamic>{
-          'peerId': context.stringArg('peerId') ?? '',
-          'kind': context.stringArg('kind') ?? '',
-          'publicKey': context.stringArg('publicKey') ?? '',
-        };
-        for (final key in const <String>['keyId', 'name', 'platform']) {
-          final value = context.stringArg(key);
-          if (value != null && value.trim().isNotEmpty) {
-            args[key] = value;
-          }
-        }
-        final profile = context.args['profile'];
-        if (profile is Map) {
-          args['profile'] = Map<String, dynamic>.from(profile);
-        }
-        return Map<String, Object?>.from(
-          await client.invoke('hub.peers.pair', args: args),
-        );
-      },
-    ),
-    command(
-      name: 'hub.revoke',
-      action: 'revoke',
-      summary: '撤销已配对终端 pin 并立刻断开其链路',
-      risk: CtlRisk.destructive,
-      params: _schema(
-        <String, Object?>{
-          'peerId': <String, Object?>{'type': 'string', 'minLength': 1},
-        },
-        required: <String>['peerId'],
-      ),
-      run: (client, context) async {
-        return Map<String, Object?>.from(
-          await client.invoke(
-            'hub.peers.revoke',
-            args: <String, dynamic>{
-              'peerId': context.stringArg('peerId') ?? '',
-            },
-          ),
-        );
-      },
-    ),
-    command(
-      name: 'hub.devices',
-      action: 'devices',
-      summary: '列出主终端本地设备名册（在线状态由 HubLink 派生）',
-      risk: CtlRisk.read,
-      run: (client, context) async {
-        return Map<String, Object?>.from(
-          await client.invoke('hub.devices.list'),
-        );
-      },
-    ),
-    command(
-      name: 'hub.device.upsert',
-      action: 'device.upsert',
-      summary: '新增或更新本地设备名册条目（审批模式 / 能力 / slot 等）',
-      risk: CtlRisk.write,
-      params: _schema(
-        <String, Object?>{
-          'botId': <String, Object?>{'type': 'string'},
-          'terminalId': <String, Object?>{'type': 'string', 'minLength': 1},
-          'name': <String, Object?>{'type': 'string'},
-          'slotId': <String, Object?>{'type': 'string'},
-          'platform': <String, Object?>{'type': 'string'},
-          'kind': <String, Object?>{'type': 'string'},
-          'version': <String, Object?>{'type': 'string'},
-          'capabilities': <String, Object?>{
-            'type': 'array',
-            'items': <String, Object?>{'type': 'string'},
-          },
-          'writeCapabilities': <String, Object?>{
-            'type': 'array',
-            'items': <String, Object?>{'type': 'string'},
-          },
-          'approvalMode': <String, Object?>{
-            'type': 'string',
-            'enum': <String>['confirm', 'auto', 'trust'],
-          },
-          'allowWriteAuto': <String, Object?>{'type': 'boolean'},
-          'allowMediumAuto': <String, Object?>{'type': 'boolean'},
-          'lastSeenAt': <String, Object?>{'type': 'integer'},
-        },
-        required: <String>['terminalId'],
-      ),
-      run: (client, context) async {
-        final args = <String, dynamic>{
-          'terminalId': context.stringArg('terminalId') ?? '',
-        };
-        for (final key in const <String>[
-          'botId',
-          'name',
-          'slotId',
-          'platform',
-          'kind',
-          'version',
-          'approvalMode',
-        ]) {
-          final value = context.stringArg(key);
-          if (value != null && value.trim().isNotEmpty) {
-            args[key] = value;
-          }
-        }
-        for (final key in const <String>['capabilities', 'writeCapabilities']) {
-          final raw = context.args[key];
-          if (raw is List) {
-            args[key] = <String>[
-              for (final item in raw)
-                if (item is String && item.trim().isNotEmpty) item.trim(),
-            ];
-          }
-        }
-        for (final key in const <String>['allowWriteAuto', 'allowMediumAuto']) {
-          if (context.args.containsKey(key)) {
-            args[key] = context.boolArg(key);
-          }
-        }
-        final lastSeen = context.intArg('lastSeenAt');
-        if (lastSeen != null) {
-          args['lastSeenAt'] = lastSeen;
-        }
-        return Map<String, Object?>.from(
-          await client.invoke('hub.device.upsert', args: args),
-        );
-      },
-    ),
-    command(
-      name: 'hub.device.remove',
-      action: 'device.remove',
-      summary: '删除本地设备名册条目',
-      risk: CtlRisk.destructive,
-      params: _schema(
-        <String, Object?>{
-          'botId': <String, Object?>{'type': 'string', 'minLength': 1},
-        },
-        required: <String>['botId'],
-      ),
-      run: (client, context) async {
-        return Map<String, Object?>.from(
-          await client.invoke(
-            'hub.device.remove',
-            args: <String, dynamic>{'botId': context.stringArg('botId') ?? ''},
-          ),
-        );
       },
     ),
     command(
@@ -597,28 +405,6 @@ List<CtlCommand> buildHubCtlCommands() {
           await client.invoke(
             'hub.satellites.remove',
             args: <String, dynamic>{'id': context.stringArg('id') ?? ''},
-          ),
-        );
-      },
-    ),
-    command(
-      name: 'hub.remove',
-      action: 'remove',
-      summary: '删除已配对终端 pin（含撤销记录）并立刻断开其链路',
-      risk: CtlRisk.destructive,
-      params: _schema(
-        <String, Object?>{
-          'peerId': <String, Object?>{'type': 'string', 'minLength': 1},
-        },
-        required: <String>['peerId'],
-      ),
-      run: (client, context) async {
-        return Map<String, Object?>.from(
-          await client.invoke(
-            'hub.peers.remove',
-            args: <String, dynamic>{
-              'peerId': context.stringArg('peerId') ?? '',
-            },
           ),
         );
       },

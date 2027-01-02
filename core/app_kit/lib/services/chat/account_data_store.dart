@@ -14,7 +14,6 @@ import 'account_service.dart';
 import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'inventory_service.dart';
-import 'pairing_service.dart';
 
 /// 账号级数据的本地优先缓存（房间目录 / 设备列表 / 应用清单）。
 ///
@@ -29,13 +28,11 @@ class AccountDataStore extends ChangeNotifier {
     required this.dataDirectory,
     required AccountService account,
     InventoryService? inventoryService,
-    PairingService? pairingService,
     ArtifactIndexService? artifactService,
     Future<ChatCredentials?> Function()? credentialsLoader,
     this.roomsMaxAge = const Duration(seconds: 60),
     this.devicesMaxAge = const Duration(seconds: 60),
     this.inventoryMaxAge = const Duration(seconds: 30),
-    this.slotsMaxAge = const Duration(seconds: 15),
     this.artifactsMaxAge = const Duration(minutes: 5),
     this.creditsMaxAge = const Duration(seconds: 30),
     this.groupPostsMaxAge = const Duration(seconds: 30),
@@ -44,7 +41,6 @@ class AccountDataStore extends ChangeNotifier {
        _account = account,
        _inventory =
            inventoryService ?? InventoryService(dataDirectory: dataDirectory),
-       _pairing = pairingService,
        _artifacts = artifactService,
        _credentialsLoader =
            credentialsLoader ??
@@ -55,13 +51,11 @@ class AccountDataStore extends ChangeNotifier {
   final Directory dataDirectory;
   final AccountService _account;
   final InventoryService _inventory;
-  final PairingService? _pairing;
   final ArtifactIndexService? _artifacts;
   final Future<ChatCredentials?> Function() _credentialsLoader;
   final Duration roomsMaxAge;
   final Duration devicesMaxAge;
   final Duration inventoryMaxAge;
-  final Duration slotsMaxAge;
   final Duration artifactsMaxAge;
   final Duration creditsMaxAge;
   final Duration groupPostsMaxAge;
@@ -104,16 +98,6 @@ class AccountDataStore extends ChangeNotifier {
   String _inventoryError = '';
   Future<CloudInventory?>? _inventoryInFlight;
 
-  List<TerminalSlot> _slots = const <TerminalSlot>[];
-  TerminalSlotLimits? _slotsLimits;
-  DateTime? _slotsFetchedAt;
-  bool _slotsLoading = false;
-  String _slotsError = '';
-  Future<List<TerminalSlot>>? _slotsInFlight;
-
-  /// 上一次已写入日志的 SSH 维护状态签名，避免轮询重复刷屏。
-  String _sshLogSignature = '';
-
   List<SatelliteArtifact> _artifactsData = const <SatelliteArtifact>[];
   DateTime? _artifactsFetchedAt;
   bool _artifactsLoading = false;
@@ -149,13 +133,6 @@ class AccountDataStore extends ChangeNotifier {
   DateTime? get inventoryFetchedAt => _inventoryFetchedAt;
   bool get inventoryLoading => _inventoryLoading;
   String get inventoryError => _inventoryError;
-
-  List<TerminalSlot> get slots => _slots;
-  TerminalSlotLimits? get slotsLimits => _slotsLimits;
-  DateTime? get slotsFetchedAt => _slotsFetchedAt;
-  bool get slotsLoaded => _slotsFetchedAt != null;
-  bool get slotsLoading => _slotsLoading;
-  String get slotsError => _slotsError;
 
   List<SatelliteArtifact> get artifacts => _artifactsData;
   DateTime? get artifactsFetchedAt => _artifactsFetchedAt;
@@ -306,36 +283,6 @@ class AccountDataStore extends ChangeNotifier {
   /// 强制刷新应用清单。
   Future<CloudInventory?> refreshInventory({ChatCredentials? credentials}) =>
       loadInventory(refresh: true, force: true, credentials: credentials);
-
-  /// 读终端名额 + 配额；只看账号会话，未登录不发起请求。
-  Future<List<TerminalSlot>> loadSlots({
-    bool refresh = false,
-    bool force = false,
-  }) async {
-    await ensureLoaded();
-    if (!_account.signedIn) {
-      return _slots;
-    }
-    if (!refresh || (!force && _isFresh(_slotsFetchedAt, slotsMaxAge))) {
-      return _slots;
-    }
-    final existing = _slotsInFlight;
-    if (existing != null) {
-      return existing;
-    }
-    final future = _fetchSlots();
-    _slotsInFlight = future;
-    try {
-      return await future;
-    } finally {
-      if (identical(_slotsInFlight, future)) {
-        _slotsInFlight = null;
-      }
-    }
-  }
-
-  Future<List<TerminalSlot>> refreshSlots() =>
-      loadSlots(refresh: true, force: true);
 
   /// 读产物索引；按账号域缓存，未登录不发起请求。
   Future<List<SatelliteArtifact>> loadArtifacts({
@@ -688,13 +635,6 @@ class AccountDataStore extends ChangeNotifier {
     _inventoryLoading = false;
     _inventoryError = '';
     _inventoryInFlight = null;
-    _slots = const <TerminalSlot>[];
-    _slotsLimits = null;
-    _slotsFetchedAt = null;
-    _slotsLoading = false;
-    _slotsError = '';
-    _slotsInFlight = null;
-    _sshLogSignature = '';
     _artifactsData = const <SatelliteArtifact>[];
     _artifactsFetchedAt = null;
     _artifactsLoading = false;
@@ -793,23 +733,6 @@ class AccountDataStore extends ChangeNotifier {
       if (inventory != null) {
         _inventoryData = inventory;
       }
-    }
-    final slotsSection = map['slots'];
-    if (slotsSection is Map) {
-      final slotsMap = Map<String, dynamic>.from(slotsSection);
-      _slotsFetchedAt = _timeOrNull(slotsMap['fetchedAt']);
-      final items = slotsMap['items'];
-      if (items is List) {
-        final parsed = <TerminalSlot>[];
-        for (final item in items) {
-          final slot = TerminalSlot.tryParse(item);
-          if (slot != null) {
-            parsed.add(slot);
-          }
-        }
-        _slots = List<TerminalSlot>.unmodifiable(parsed);
-      }
-      _slotsLimits = TerminalSlotLimits.tryParse(slotsMap['limits']);
     }
     final artifactsSection = map['artifacts'];
     if (artifactsSection is Map) {
@@ -1007,16 +930,7 @@ class AccountDataStore extends ChangeNotifier {
     }
   }
 
-  PairingService? _managedPairing;
   ArtifactIndexService? _managedArtifacts;
-
-  PairingService get _pairingClient {
-    final injected = _pairing;
-    if (injected != null) {
-      return injected;
-    }
-    return _managedPairing ??= PairingService();
-  }
 
   ArtifactIndexService get _artifactClient {
     final injected = _artifacts;
@@ -1024,58 +938,6 @@ class AccountDataStore extends ChangeNotifier {
       return injected;
     }
     return _managedArtifacts ??= ArtifactIndexService();
-  }
-
-  Future<List<TerminalSlot>> _fetchSlots() async {
-    final key = _accountKey;
-    _slotsLoading = true;
-    _slotsError = '';
-    _notify();
-    try {
-      final credentials = await _credentialsLoader();
-      if (credentials == null || key != _accountKey) {
-        if (key == _accountKey) {
-          _slotsError = '本机终端凭据未就绪';
-        }
-        return _slots;
-      }
-      final page = await _pairingClient.readSlotsPage(
-        credentials: credentials,
-        room: credentials.room,
-      );
-      if (key != _accountKey) {
-        return _slots;
-      }
-      _slots = List<TerminalSlot>.unmodifiable(page.slots);
-      _slotsLimits = page.limits;
-      _slotsFetchedAt = DateTime.now();
-      _slotsError = '';
-      _logSshStatus();
-      await _persist();
-      return _slots;
-    } on PairingException catch (error) {
-      if (key == _accountKey) {
-        _slotsError = error.message;
-        AppLogger.instance.warn(_tag, '刷新终端名额失败：${error.message}');
-      }
-      return _slots;
-    } catch (error, stackTrace) {
-      if (key == _accountKey) {
-        _slotsError = '刷新终端名额失败';
-        AppLogger.instance.warn(
-          _tag,
-          '刷新终端名额失败',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-      return _slots;
-    } finally {
-      if (key == _accountKey) {
-        _slotsLoading = false;
-        _notify();
-      }
-    }
   }
 
   Future<List<SatelliteArtifact>> _fetchArtifacts() async {
@@ -1124,28 +986,6 @@ class AccountDataStore extends ChangeNotifier {
         _artifactsLoading = false;
         _notify();
       }
-    }
-  }
-
-  /// 名额刷新后记录分身的 SSH 维护通道状态（仅变化时写一条），便于排查开启失败。
-  void _logSshStatus() {
-    final signature = <String>[
-      for (final slot in _slots)
-        if (!slot.isPrimary) '${slot.id}|${slot.sshStatus}|${slot.sshNote}',
-    ]..sort();
-    final joined = signature.join(';');
-    if (joined == _sshLogSignature) {
-      return;
-    }
-    _sshLogSignature = joined;
-    for (final slot in _slots) {
-      if (slot.isPrimary) {
-        continue;
-      }
-      AppLogger.instance.info(
-        'SSH',
-        '${slot.deviceName}(${slot.id}) ssh=${slot.sshStatus.isEmpty ? 'unknown' : slot.sshStatus} user=${slot.sshUser} port=${slot.sshPort} note=${slot.sshNote}',
-      );
     }
   }
 
@@ -1256,13 +1096,6 @@ class AccountDataStore extends ChangeNotifier {
           'fetchedAt': _inventoryFetchedAt?.millisecondsSinceEpoch,
           'data': inventory.toJson(),
         },
-      'slots': <String, Object?>{
-        'fetchedAt': _slotsFetchedAt?.millisecondsSinceEpoch,
-        'items': <Map<String, Object?>>[
-          for (final slot in _slots) slot.toJson(),
-        ],
-        'limits': _slotsLimits?.toJson(),
-      },
       'artifacts': <String, Object?>{
         'fetchedAt': _artifactsFetchedAt?.millisecondsSinceEpoch,
         'available': _artifactsAvailable,
@@ -1336,7 +1169,6 @@ class AccountDataStore extends ChangeNotifier {
     _chat = null;
     _account.removeListener(_handleAccountChanged);
     _inventory.close();
-    _managedPairing?.close();
     _managedArtifacts?.close();
     super.dispose();
   }

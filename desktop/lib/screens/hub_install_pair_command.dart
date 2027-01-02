@@ -366,51 +366,6 @@ HubPairResolution resolveHubPairOptions({
   );
 }
 
-/// 生成带 Hub 配对参数的一键安装命令；Hub 未运行/参数缺失时返回引导。
-class HubInstallCommandResult {
-  const HubInstallCommandResult.ready(this.command) : guidance = '';
-
-  const HubInstallCommandResult.unavailable(this.guidance) : command = '';
-
-  final String command;
-  final String guidance;
-
-  bool get isReady => command.isNotEmpty;
-}
-
-HubInstallCommandResult buildHubInstallCommandWithPairing({
-  required String serverUrl,
-  required String platform,
-  required String code,
-  String arch = '',
-  required HubPairResolution pairing,
-}) {
-  final options = pairing.options;
-  if (options == null) {
-    return HubInstallCommandResult.unavailable(pairing.guidance);
-  }
-  final base = buildInstallCommand(
-    serverUrl: serverUrl,
-    platform: platform,
-    code: code,
-    arch: arch,
-  );
-  if (base.isEmpty) {
-    return const HubInstallCommandResult.unavailable('该平台暂不支持一键安装命令，请手动配对。');
-  }
-  if (platform.trim() == 'windows') {
-    final suffix = _quotePowerShellArgs(options.powershellArgs());
-    if (base.endsWith('"')) {
-      return HubInstallCommandResult.ready(
-        '${base.substring(0, base.length - 1)} $suffix"',
-      );
-    }
-    return HubInstallCommandResult.ready('$base $suffix');
-  }
-  final suffix = _quoteShellArgs(options.cliArgs());
-  return HubInstallCommandResult.ready('$base $suffix');
-}
-
 /// 生成 Hub 模式（分身/空白设备）的一键安装命令：
 /// 云端一次性安装码换产物票 + 本地 Hub 一次性 join code 完成首次握手 pin。
 ///

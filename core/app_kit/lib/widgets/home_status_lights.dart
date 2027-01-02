@@ -30,11 +30,9 @@ TopBarIndicatorGroups buildHomeTopBarIndicators({
   required Future<void> Function() onRequestUnlock,
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenVault,
-  required VoidCallback onOpenChat,
   required VoidCallback onOpenReminders,
   required VoidCallback onOpenTasks,
   VoidCallback? onOpenHub,
-  bool hubEnabled = false,
   HubPairingController? hubController,
   MetricRegistry? registry,
 }) {
@@ -50,9 +48,7 @@ TopBarIndicatorGroups buildHomeTopBarIndicators({
       onRequestUnlock: onRequestUnlock,
       onOpenSettings: onOpenSettings,
       onOpenVault: onOpenVault,
-      onOpenChat: onOpenChat,
-      onOpenHub: onOpenHub ?? onOpenChat,
-      hubEnabled: hubEnabled,
+      onOpenHub: onOpenHub ?? () {},
       hubController: hubController,
     ),
   );
@@ -97,28 +93,18 @@ List<TopBarStatusIndicator> _buildStatusIndicators(
   required Future<void> Function() onRequestUnlock,
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenVault,
-  required VoidCallback onOpenChat,
   required VoidCallback onOpenHub,
-  required bool hubEnabled,
   required HubPairingController? hubController,
 }) {
-  final indicators = <TopBarStatusIndicator>[
+  return <TopBarStatusIndicator>[
     _buildLlmIndicator(registry, onOpenSettings),
     _buildVaultIndicator(
       registry,
       onOpenVault: onOpenVault,
       onRequestUnlock: onRequestUnlock,
     ),
+    _buildHubIndicator(hubController, onOpenHub),
   ];
-  if (hubEnabled) {
-    indicators.add(_buildHubIndicator(hubController, onOpenHub));
-  } else {
-    final cloud = _buildCloudIndicator(registry, onOpenChat);
-    if (cloud != null) {
-      indicators.add(cloud);
-    }
-  }
-  return indicators;
 }
 
 String _hubTransportLabel(List<Object?> transports) {
@@ -242,46 +228,3 @@ TopBarStatusIndicator _buildVaultIndicator(
   );
 }
 
-/// 云端灯只读指标：账号登录态（`account.signedIn`）与连接状态
-/// （`cloud.connection`：disconnected / connecting / connected / error）。
-///
-/// 未登录时即使没有连接也不能说成「云端未连接」，否则灯会误导用户去排查网络。
-TopBarStatusIndicator? _buildCloudIndicator(
-  MetricRegistry registry,
-  VoidCallback onOpenChat,
-) {
-  if (registry.read(MetricIds.cloudConnection) == null) {
-    return null;
-  }
-  final signedIn = registry.boolValue(
-    MetricIds.accountSignedIn,
-    fallback: true,
-  );
-  if (!signedIn) {
-    return TopBarStatusIndicator(
-      id: 'cloud',
-      label: '云端',
-      status: TopBarStatus.unknown,
-      tooltip: '未登录云端，点击登录后连接',
-      onClick: onOpenChat,
-    );
-  }
-  final connection = registry.stringValue(
-    MetricIds.cloudConnection,
-    fallback: 'disconnected',
-  );
-  final (TopBarStatus status, bool busy, String tooltip) = switch (connection) {
-    'connected' => (TopBarStatus.ok, false, '云端已连接，点击查看聊天室'),
-    'connecting' => (TopBarStatus.warn, true, '正在连接云端…'),
-    'error' => (TopBarStatus.error, false, '云端连接异常，点击重试连接'),
-    _ => (TopBarStatus.unknown, false, '已登录云端，尚未连接，点击打开聊天室连接'),
-  };
-  return TopBarStatusIndicator(
-    id: 'cloud',
-    label: '云端',
-    status: status,
-    busy: busy,
-    tooltip: tooltip,
-    onClick: onOpenChat,
-  );
-}

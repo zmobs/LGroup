@@ -378,28 +378,8 @@ class _ToolsPageState extends State<ToolsPage> {
   }
 
   Future<List<PluginSatelliteTarget>> _satelliteTargets() async {
-    final account = widget.account;
-    if (account == null) {
-      return const <PluginSatelliteTarget>[];
-    }
-    final slots = await account.data.loadSlots();
-    return <PluginSatelliteTarget>[
-      for (final slot in slots)
-        if (!slot.isPrimary &&
-            !slot.isRevoked &&
-            slot.claimed &&
-            (slot.terminalId ?? '').trim().isNotEmpty)
-          PluginSatelliteTarget(
-            terminalId: slot.terminalId!.trim(),
-            label: slot.label.trim().isNotEmpty
-                ? slot.label.trim()
-                : (slot.hostname.trim().isNotEmpty
-                    ? slot.hostname.trim()
-                    : slot.id),
-            platform: slot.platform.trim(),
-            online: slot.isOnline,
-          ),
-    ];
+    // 旧云端席位/名额路径已随主终端中心化移除；分身由主终端 Hub 统一管理。
+    return const <PluginSatelliteTarget>[];
   }
 
   Future<void> _openManager() async {

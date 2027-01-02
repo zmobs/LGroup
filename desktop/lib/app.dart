@@ -32,7 +32,6 @@ import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/module_sync/module_sync_service.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
@@ -50,8 +49,6 @@ import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/vault/vault_ctl_grant_store.dart';
-import 'package:lgroup_app_kit/services/chat/chat_service.dart';
-import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/audio_playback_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
@@ -101,14 +98,10 @@ class LGroupApp extends StatefulWidget {
     this.appInvocation,
     this.attentionRules,
     this.attentionDelivery,
-    this.chatServiceProvider,
-    this.networkSupervisorProvider,
-    this.hubEnabled = false,
     this.primaryState,
     this.onRespondPrimaryFollow,
     this.satelliteConsoleBuilder,
     this.onRuntimeDataDirectoryChanged,
-    this.onAppCatalogChanged,
     this.updateController,
     this.autoCheckUpdates = true,
   });
@@ -132,17 +125,6 @@ class LGroupApp extends StatefulWidget {
   final AttentionRuleService? attentionRules;
   final AttentionDelivery? attentionDelivery;
 
-  /// 组合根持有的主终端合并云端连接（聊天 + 执行共用一条 socket）。
-  ///
-  /// 不注入时首页退回自己创建旧的两条连接模式，测试与独立宿主可省略。
-  final ChatService? Function()? chatServiceProvider;
-
-  /// 组合根持有的内置网络通道统一监督器；为空时终端页不显示网络通道卡片。
-  final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
-
-  /// 主终端中心化开关（`hub.enabled`）：开启后聊天页接主终端 Hub daemon。
-  final bool hubEnabled;
-
   /// 主终端类别与桌面分身模式状态（来自服务端 `primary.state`）。
   ///
   /// 未注入时保持普通主终端界面（旧测试与独立宿主可省略）。
@@ -158,10 +140,6 @@ class LGroupApp extends StatefulWidget {
   ///
   /// 不注入时保持旧行为（只切换界面层），测试与分身宿主可以省略。
   final Future<void> Function(AppPaths paths)? onRuntimeDataDirectoryChanged;
-
-  /// 应用目录 / 账号订阅清单变化后回调，供组合根重新上报设备档案里的
-  /// `app.invoke` 子动作（主终端启动时目录还没加载完，不刷新就会一直缺应用）。
-  final VoidCallback? onAppCatalogChanged;
 
   /// 可选的更新控制器（测试注入用）；不注入时由应用按数据目录创建。
   final AppUpdateController? updateController;
@@ -200,9 +178,6 @@ class _LGroupAppState extends State<LGroupApp> {
 
   /// 账号级模块配置同步（提醒 / 条件规则 / 大盘面板配置）；按当前数据目录与账号懒创建。
   ModuleSyncService? _moduleSync;
-
-  /// 应用目录变化后的重新上报防抖：一次加载会连续通知多次，合并成一次重连。
-  Timer? _appCatalogRefreshDebounce;
 
   /// 本地改动后的防抖：规则评估 / 提醒刷新会频繁通知，等安静下来再推。
   Timer? _moduleSyncDebounce;
@@ -271,7 +246,6 @@ class _LGroupAppState extends State<LGroupApp> {
     DashboardService.instance.onHomePanelsChanged = _onModuleDataChanged;
     _moduleSyncService.start();
     AppCatalogRegistry.current = _appCatalog;
-    _appCatalog.addListener(_handleAppCatalogChanged);
     // 账号与应用目录属于可选云端基础设施：异步加载、失败只记内部日志，
     // 不参与 Hub 在线 / Task 门禁，也不阻塞主终端 Hub 启动。
     unawaited(_account.load());
@@ -382,8 +356,6 @@ class _LGroupAppState extends State<LGroupApp> {
     }
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
-    _appCatalogRefreshDebounce?.cancel();
-    _appCatalog.removeListener(_handleAppCatalogChanged);
     _appCatalog.dispose();
     final session = _session;
     if (session != null) {
@@ -518,8 +490,6 @@ class _LGroupAppState extends State<LGroupApp> {
     _moduleSync = null;
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
-    _appCatalogRefreshDebounce?.cancel();
-    _appCatalog.removeListener(_handleAppCatalogChanged);
     _appCatalog.dispose();
     _account = AccountController(dataDirectory: _paths.dataDirectory);
     _appCatalog = AppCatalogStore(
@@ -527,7 +497,6 @@ class _LGroupAppState extends State<LGroupApp> {
       account: _account,
     );
     AppCatalogRegistry.current = _appCatalog;
-    _appCatalog.addListener(_handleAppCatalogChanged);
     _appInvocation = AppInvocationService(
       _appManager,
       catalogProvider: () => _appCatalog.subscribedApps,
@@ -536,21 +505,6 @@ class _LGroupAppState extends State<LGroupApp> {
     _account.addListener(_handleAccountChanged);
     unawaited(_account.load());
     unawaited(_appCatalog.load());
-  }
-
-  /// 应用目录 / 订阅清单变化：防抖后通知组合根重新上报设备档案。
-  ///
-  /// Hub 模式不再向旧云端 Room 上报设备档案（应用目录 / 账号订阅仍作为可选
-  /// 基础设施独立加载，失败不影响 Hub）。
-  void _handleAppCatalogChanged() {
-    final policy = HubStartupPolicy(hubEnabled: widget.hubEnabled);
-    if (!policy.startRemoteBotAgent) {
-      return;
-    }
-    _appCatalogRefreshDebounce?.cancel();
-    _appCatalogRefreshDebounce = Timer(const Duration(milliseconds: 600), () {
-      widget.onAppCatalogChanged?.call();
-    });
   }
 
   /// 账号变了：提醒与条件规则按账号目录重新打开，切账号不串数据。
@@ -1102,9 +1056,6 @@ class _LGroupAppState extends State<LGroupApp> {
             appCatalog: _appCatalog,
             accountController: _account,
             appUpdateController: _updates,
-            chatServiceProvider: widget.chatServiceProvider,
-            networkSupervisorProvider: widget.networkSupervisorProvider,
-            hubEnabled: widget.hubEnabled,
             themeMode: _themeMode,
             onThemeModeChanged: (mode) => unawaited(_setThemeMode(mode)),
             onRequestUnlock: _requestUnlock,

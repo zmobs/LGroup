@@ -32,16 +32,11 @@ import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
-import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
-import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
-import 'package:lgroup_app_kit/services/chat/chat_service.dart';
-import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
-import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
@@ -181,25 +176,14 @@ class _HomeShellState extends State<HomeShell> {
 
   final ToolsPageController _toolsController = ToolsPageController();
 
-  /// 顶部状态灯用：云端 Worker 连通性探测。与设置页各持一个实例，只发起
-  /// /health 请求、无持久副作用；数据目录切换时随 State 一起重建。
-  ChatUsageService? _cloud;
-
-  /// 顶部「云端」灯与聊天页共享的同一条 WS 连接。聊天页进入时才建立连接，
-  /// 但实例由本页持有、不随聊天页销毁，连接状态实时驱动状态灯，二者不再各持
-  /// 独立实例。数据目录切换时随本页 State 重建。
+  /// 顶部状态灯与聊天页共享的同一条 Hub 客户端连接。聊天页进入时才建立连接，
+  /// 但实例由本页持有、不随聊天页销毁，连接状态实时驱动状态灯。
   ChatController? _chatService;
 
-  /// 这条 ChatController 是不是本页自己创建的。
-  ///
-  /// 组合根注入了合并连接（聊天 + 执行共用一条 socket）时归组合根 / 执行代理
-  /// 所有，本页只借用，不能 dispose；只有退回旧的自建路径才由本页释放。
-  bool _ownsChatService = false;
-
-  /// Hub 模式下由本页创建的网络诊断监督器（把 hub 区块并入 status.json）。
+  /// 由本页创建的网络诊断监督器（把 hub 区块并入 status.json）。
   NetworkChannelSupervisor? _hubNetworkSupervisor;
 
-  /// Hub 模式下顶部「主终端」灯跟随 Hub 控制器刷新。
+  /// 顶部「主终端」灯跟随 Hub 控制器刷新。
   Listenable? _hubIndicatorListenable;
   Listenable? _topBarListenableCache;
 
@@ -209,18 +193,8 @@ class _HomeShellState extends State<HomeShell> {
         ?_hubIndicatorListenable,
       ]);
 
-  /// 共享聊天室通道当前挂接的监督器与账号控制器，用于依赖切换时去重。
-  NetworkChannelSupervisor? _sharedRoomChannelSupervisor;
-  AccountController? _sharedRoomChannelAccount;
-
   /// 已挂上账号监听的实例，依赖重建或换账号时先摘掉旧的。
   AccountController? _accountListener;
-
-  /// 会话级指标（云端连接/账号登录态）的注销句柄。
-  VoidCallback? _unregisterSessionMetrics;
-
-  /// 已经自动连接过的终端身份；同一身份不重复触发（断线由会话自己重连）。
-  String _autoConnectedKey = '';
 
   /// 数据目录切换/恢复前统一保存文件标签，避免页面重建时静默丢失内容。
   late final VoidCallback _unregisterFlush;
@@ -287,7 +261,6 @@ class _HomeShellState extends State<HomeShell> {
 
   void _handleAccountConnectionChanged() {
     _refreshPluginInventoryIfNeeded();
-    _syncAccountChatConnection();
     if (!mounted || _signedIn) {
       return;
     }
@@ -312,68 +285,6 @@ class _HomeShellState extends State<HomeShell> {
     } else if (rightLocked && mounted) {
       setState(() {});
     }
-  }
-
-  /// 登录成功且本机终端就绪后，自动建立共享云端长连接。
-  ///
-  /// 状态灯、终端与终端聊天室读的是同一条 [ChatService]；登录本身只申领终端
-  /// 凭据，不会建立 WS，所以这里统一补一次，避免「已登录却处处提示未连接」。
-  /// 同一终端身份只自动连一次，掉线交给会话自己的重连退避，避免重复调用。
-  void _syncAccountChatConnection() {
-    final policy = HubStartupPolicy(hubEnabled: _deps.hubEnabled);
-    if (!policy.startAccountChatDriver) {
-      // Hub 模式下的连接由本地主终端服务承担，不跟随云端账号登录态。
-      return;
-    }
-    final account = _accountListener;
-    final chat = _chatService;
-    if (account == null || chat == null) {
-      return;
-    }
-    if (!account.signedIn) {
-      final hadAutoConnected = _autoConnectedKey.isNotEmpty;
-      _autoConnectedKey = '';
-      // 未登录时，共享连接可能是 RemoteBotAgent 用本机终端凭据建立的；
-      // 只有本页曾因账号登录自动连接过，才在登出后断开，避免把本机连接误杀。
-      if (hadAutoConnected &&
-          !account.loading &&
-          chat.state != ChatConnectionState.disconnected) {
-        unawaited(chat.disconnect());
-      }
-      return;
-    }
-    final terminal = account.terminal;
-    if (terminal == null) {
-      return;
-    }
-    final key = '${terminal.terminalId}|${terminal.token}|${terminal.wsUrl}';
-    if (key == _autoConnectedKey) {
-      return;
-    }
-    // 已经连着的旧连接不会因为换 token 自动重建；先断开再挂新凭据，
-    // 避免继续用旧身份（合并连接后这一条同时承载聊天与执行）。
-    final previous = chat.hasCredentials ? chat.credentials : null;
-    final credentialsChanged =
-        previous != null &&
-        (previous.terminalId != terminal.terminalId ||
-            previous.token != terminal.token ||
-            previous.wsUrl != terminal.wsUrl ||
-            previous.room != terminal.room);
-    final previousKey = _autoConnectedKey;
-    _autoConnectedKey = key;
-    if ((previousKey.isNotEmpty && previousKey != key) || credentialsChanged) {
-      unawaited(() async {
-        await chat.disconnect();
-        if (!mounted || _autoConnectedKey != key) {
-          return;
-        }
-        chat.attachCredentials(terminal);
-        await chat.connect();
-      }());
-      return;
-    }
-    chat.attachCredentials(terminal);
-    unawaited(chat.connect());
   }
 
   /// 账号登录且终端凭据就绪后刷新账号插件清单；顶部快捷入口据此跟随账号。
@@ -596,53 +507,23 @@ class _HomeShellState extends State<HomeShell> {
     if (previous?.backupService != dependencies.backupService) {
       _scheduleInitialBackupRefresh(dependencies.backupService);
     }
-    // 组合根注入的合并连接：主终端聊天与执行共用这一条 socket，
-    // RemoteBotAgent 也挂同一实例的解析 / 任务回调。
-    final policy = HubStartupPolicy(hubEnabled: dependencies.hubEnabled);
+    // 主终端中心化：聊天页接本地 Hub daemon 回环端点，不依赖云端账号/连接。
     if (_chatService == null) {
-      if (policy.useHubClient) {
-        // 主终端中心化：聊天页接本地 Hub daemon 回环端点，不依赖云端账号/连接。
-        final hub = HubChatController(
+      final hub = HubChatController(dataDirectory: dependencies.dataDirectory);
+      _chatService = hub;
+      _hubIndicatorListenable = hub;
+      _topBarListenableCache = null;
+      unawaited(hub.connect());
+      if (_hubNetworkSupervisor == null) {
+        final supervisor = NetworkChannelSupervisor(
+          channels: const <ManagedNetworkChannel>[],
           dataDirectory: dependencies.dataDirectory,
+          hubStatusProvider: hub.diagnosticSnapshot,
         );
-        _chatService = hub;
-        _hubIndicatorListenable = hub;
-        _topBarListenableCache = null;
-        _ownsChatService = true;
-        unawaited(hub.connect());
-        if (_hubNetworkSupervisor == null) {
-          final supervisor = NetworkChannelSupervisor(
-            channels: const <ManagedNetworkChannel>[],
-            dataDirectory: dependencies.dataDirectory,
-            hubStatusProvider: hub.diagnosticSnapshot,
-          );
-          _hubNetworkSupervisor = supervisor;
-          unawaited(supervisor.start());
-        }
-      } else {
-        final shared = dependencies.chatServiceProvider?.call();
-        if (shared != null) {
-          _chatService = shared;
-        } else {
-          // 没有组合根（测试 / 独立宿主）时退回旧的 chat 连接。
-          // 只建立云端探测实例，连通性交给用户点击状态灯触发：避免首页启动即发起
-          // 未经请求的网络请求，也规避「探测回调」与「页面锁链」之间的竞争。
-          _cloud ??= ChatUsageService(
-            store: ChatCredentialsStore(dependencies.dataDirectory),
-          );
-          // 顶部「云端」灯与聊天页共享同一条 WS：以 _cloud 作为其用量服务实例，
-          // 连通性、用量刷新与聊天连接落在同一份状态上；首页不主动 connect()。
-          _chatService = ChatService(
-            store: ChatCredentialsStore(dependencies.dataDirectory),
-            settings: ChatSettingsService.instance,
-            usageService: _cloud!,
-            taskCenter: TaskManager.instance,
-          );
-          _ownsChatService = true;
-        }
+        _hubNetworkSupervisor = supervisor;
+        unawaited(supervisor.start());
       }
     }
-    // 账号登录后自动连共享 WS：登录只申领终端，不会自己建长连接。
     final account = dependencies.accountController;
     if (!identical(_accountListener, account)) {
       _accountListener?.removeListener(_handleAccountConnectionChanged);
@@ -650,64 +531,13 @@ class _HomeShellState extends State<HomeShell> {
       _accountListener = account;
       account?.addListener(_handleAccountConnectionChanged);
     }
-    _syncAccountChatConnection();
-    if (policy.startOptionalCloudInfra) {
-      _refreshPluginInventoryIfNeeded();
-    }
-    // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
+    _refreshPluginInventoryIfNeeded();
     // Hub 模式不把主终端 Hub 连接混进云端账号数据（云端通道不参与在线口径）。
-    account?.attachChat(
-      policy.attachCloudChatToAccountStore ? _chatService : null,
-    );
-    _syncSharedRoomNetworkChannel();
-    // 顶部状态灯只读指标：会话级来源随聊天/账号控制器重绑。
-    // Hub 模式顶部只看 Hub / peer Link，不注册云端连接指标。
-    _unregisterSessionMetrics?.call();
-    final chatController = _chatService;
-    _unregisterSessionMetrics =
-        chatController == null || !policy.registerCloudSessionMetrics
-        ? null
-        : registerSessionMetrics(chat: chatController, account: account);
+    account?.attachChat(null);
     // 账号对话框要展示 Worker 地址：依赖在这里才可用，所以延后到本回调里读一次。
     if (!_accountServerUrlResolved) {
       _accountServerUrlResolved = true;
       unawaited(_resolveAccountServerUrl());
-    }
-  }
-
-  /// 把共享聊天室的独立 WS 注册进当前统一网络监督器；换账号/换 supervising
-  /// 实例时先注销旧通道，保证诊断快照里只有一条 `shared-room-ws`。
-  void _syncSharedRoomNetworkChannel() {
-    final policy = HubStartupPolicy(hubEnabled: _deps.hubEnabled);
-    if (!policy.registerSharedRoomChannel) {
-      // Hub 模式不把旧云端共享聊天室（Room WS）通道注册进统一监督器。
-      final previous = _sharedRoomChannelSupervisor;
-      if (previous != null) {
-        unawaited(previous.unregisterChannel(SharedRoomChannel.channelId));
-      }
-      _sharedRoomChannelSupervisor = null;
-      _sharedRoomChannelAccount = null;
-      return;
-    }
-    final supervisor =
-        _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call();
-    final account = _account;
-    if (identical(supervisor, _sharedRoomChannelSupervisor) &&
-        identical(account, _sharedRoomChannelAccount)) {
-      return;
-    }
-    final previous = _sharedRoomChannelSupervisor;
-    if (previous != null) {
-      unawaited(previous.unregisterChannel(SharedRoomChannel.channelId));
-    }
-    _sharedRoomChannelSupervisor = supervisor;
-    _sharedRoomChannelAccount = account;
-    if (supervisor != null && account != null) {
-      unawaited(
-        supervisor.registerChannel(
-          SharedRoomChannel(controller: account.sharedRoom),
-        ),
-      );
     }
   }
 
@@ -759,28 +589,14 @@ class _HomeShellState extends State<HomeShell> {
     _accountListener?.removeListener(_handleAccountConnectionChanged);
     _accountListener?.attachChat(null);
     _accountListener = null;
-    _unregisterSessionMetrics?.call();
-    _unregisterSessionMetrics = null;
-    if (_ownsChatService) {
-      _chatService?.dispose();
-    }
+    _chatService?.dispose();
     _chatService = null;
-    final sharedRoomSupervisor = _sharedRoomChannelSupervisor;
-    _sharedRoomChannelSupervisor = null;
-    _sharedRoomChannelAccount = null;
-    if (sharedRoomSupervisor != null) {
-      unawaited(
-        sharedRoomSupervisor.unregisterChannel(SharedRoomChannel.channelId),
-      );
-    }
     final hubSupervisor = _hubNetworkSupervisor;
     _hubNetworkSupervisor = null;
     if (hubSupervisor != null) {
       unawaited(hubSupervisor.stop());
       hubSupervisor.dispose();
     }
-    _cloud?.dispose();
-    _cloud = null;
     _dependencies?.backupService?.cancelPendingRefresh();
     super.dispose();
   }
@@ -901,11 +717,10 @@ class _HomeShellState extends State<HomeShell> {
 
   /// 该分区是否需要云端账号登录；Hub 模式下聊天与分身相关分区由主终端服务承担。
   bool _sectionRequiresAccount(NavSection section) {
-    return HubStartupPolicy(hubEnabled: _deps.hubEnabled)
-        .sectionRequiresCloudAccount(
-          requiresAccount: section.requiresAccount,
-          id: section.id,
-        );
+    return const HubStartupPolicy().sectionRequiresCloudAccount(
+      requiresAccount: section.requiresAccount,
+      id: section.id,
+    );
   }
 
   /// 解锁 / 登录校验：切换分区与固定到右屏共用同一套门禁。
@@ -996,9 +811,7 @@ class _HomeShellState extends State<HomeShell> {
               ? () => unawaited(_openDataSecurity())
               : null,
           accountController: _deps.accountController,
-          networkSupervisor:
-              _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call(),
-          hubEnabled: _deps.hubEnabled,
+          networkSupervisor: _hubNetworkSupervisor,
           hubController: _chatService is HubChatController
               ? _chatService as HubChatController
               : null,
@@ -1675,22 +1488,12 @@ class _HomeShellState extends State<HomeShell> {
       NavSectionId.dashboard => _buildDashboardPage(active),
       NavSectionId.terminalPlatforms => TerminalPlatformsPage(
         dataDirectory: _deps.dataDirectory,
-        // 本机在线判定与派发都读这条共享连接：终端页没连云端时本机也会显灰，
-        // 所以要把「云端未连接」的原因直接摆在这一页上，而不是让它冒充离线。
         chatService: _chatService,
-        networkSupervisor:
-            _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call(),
+        networkSupervisor: _hubNetworkSupervisor,
         account: _account,
         onOpenAccount: _account == null
             ? null
             : () => unawaited(_openAccountDialog()),
-        // 页面不直接读 AppScope：依赖由主壳从这里注入，保持 screens 不向上依赖。
-        appInvocation: _deps.appInvocation,
-        // 终端里点开远程应用会话：先选中该群，再切到分身对话，复用同一段会话。
-        onOpenComplexTask: (topicId) {
-          _chatService?.selectGroup(topicId);
-          unawaited(_selectSection(NavSectionId.satelliteDialog));
-        },
         isActive: active,
       ),
       NavSectionId.cloud => ChatPage(
@@ -2489,9 +2292,6 @@ class _HomeShellState extends State<HomeShell> {
                                     onOpenVault: () => unawaited(
                                       _selectSection(NavSectionId.vault),
                                     ),
-                                    onOpenChat: () => unawaited(
-                                      _selectSection(NavSectionId.cloud),
-                                    ),
                                     onOpenHub: () => unawaited(
                                       _selectSection(
                                         NavSectionId.terminalPlatforms,
@@ -2503,7 +2303,6 @@ class _HomeShellState extends State<HomeShell> {
                                     onOpenTasks: () => unawaited(
                                       _selectSection(NavSectionId.tasks),
                                     ),
-                                    hubEnabled: _deps.hubEnabled,
                                     hubController: hubController,
                                   );
                                   return QuickToolsBar(
@@ -2519,8 +2318,7 @@ class _HomeShellState extends State<HomeShell> {
                                   );
                                 },
                               ),
-                              if (_deps.hubEnabled &&
-                                  _chatService is HubChatController)
+                              if (_chatService is HubChatController)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: AppSpacing.md,

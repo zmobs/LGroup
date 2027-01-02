@@ -180,8 +180,8 @@ export class HubClient {
     terminalToken: string
   ): Promise<void> {
     const cfg = this.config;
-    const mode = await store.getString('hubMode');
-    cfg.mode = mode.length > 0 ? mode : 'cloud';
+    // 主终端中心化后固定 Hub 模式，不再保留旧云端 Room 兼容模式。
+    cfg.mode = 'hub';
     cfg.hubId = await store.getString('hubId');
     cfg.hubPublicKey = await store.getString('hubPublicKey');
     cfg.hubKeyId = await store.getString('hubKeyId');

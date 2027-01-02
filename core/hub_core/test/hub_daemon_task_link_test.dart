@@ -90,29 +90,20 @@ void main() {
       client.close();
     });
 
-    // 1. 配对 pin 写入与查询。
+    // 1. 配对 pin 写入与查询（直接写信任根，不再经旧 hub.peers.* 命令）。
     final hubKeys = await HubIdentityKeys.generate();
     final peerKeys = await HubIdentityKeys.generate();
-    final paired = await client.invoke(
-      'hub.peers.pair',
-      args: <String, dynamic>{
-        'peerId': 'dev_1',
-        'kind': 'satellite',
-        'name': '书房分身',
-        'platform': 'linux',
-        'publicKey': peerKeys.signingPublicKeyBase64,
-        'keyId': peerKeys.keyId,
-        'profile': <String, dynamic>{'version': '0.1.0'},
-      },
+    final paired = daemon.peerStore!.pair(
+      peerId: 'dev_1',
+      kind: 'satellite',
+      name: '书房分身',
+      platform: 'linux',
+      publicKey: peerKeys.signingPublicKeyBase64,
+      keyId: peerKeys.keyId,
+      profile: <String, dynamic>{'version': '0.1.0'},
     );
-    expect(paired['peer']['peerId'], 'dev_1');
-    expect(
-      await client.invoke(
-        'hub.peers.list',
-        args: <String, dynamic>{'includeRevoked': true},
-      ),
-      containsPair('peers', hasLength(1)),
-    );
+    expect(paired.peerId, 'dev_1');
+    expect(daemon.peerStore!.list(includeRevoked: true), hasLength(1));
 
     // 2. 握手后把链路交给 daemon，状态快照可见在线。
     final hubChannel = _MemoryLinkChannel();
@@ -321,11 +312,8 @@ void main() {
     expect(sweep['timedOutTasks'], 0);
 
     // 8. 撤销 pin：立即断开该 peer 全部链路并拒绝在线。
-    final revoked = await client.invoke(
-      'hub.peers.revoke',
-      args: <String, dynamic>{'peerId': 'dev_1'},
-    );
-    expect(revoked['revoked'], isTrue);
+    expect(daemon.peerStore!.revoke('dev_1'), isTrue);
+    await daemon.linkManager!.removePeer('dev_1');
     expect(daemon.linkManager!.isOnline('dev_1'), isFalse);
     expect(daemon.peerStore!.find('dev_1')!.revoked, isTrue);
     final afterRevoke = await client.invoke('hub.link.status');

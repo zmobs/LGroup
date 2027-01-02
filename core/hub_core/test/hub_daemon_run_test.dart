@@ -93,17 +93,14 @@ Future<_PeerHarness> _pairAndAttachPeer({
 }) async {
   final hubKeys = await HubIdentityKeys.generate();
   final peerKeys = await HubIdentityKeys.generate();
-  await client.invoke(
-    'hub.peers.pair',
-    args: <String, dynamic>{
-      'peerId': peerId,
-      'kind': 'satellite',
-      'name': '书房分身',
-      'platform': 'linux',
-      'publicKey': peerKeys.signingPublicKeyBase64,
-      'keyId': peerKeys.keyId,
-      'profile': <String, dynamic>{'version': '0.1.0'},
-    },
+  daemon.peerStore!.pair(
+    peerId: peerId,
+    kind: 'satellite',
+    name: '书房分身',
+    platform: 'linux',
+    publicKey: peerKeys.signingPublicKeyBase64,
+    keyId: peerKeys.keyId,
+    profile: <String, dynamic>{'version': '0.1.0'},
   );
   final hubChannel = _MemoryLinkChannel();
   final peerChannel = _MemoryLinkChannel();
@@ -244,17 +241,14 @@ void main() {
         client1.close();
         await daemon1.stop();
       });
-      await client1.invoke(
-        'hub.device.upsert',
-        args: <String, dynamic>{
-          'botId': 'bot_dev',
-          'terminalId': 'dev_1',
-          'name': '书房分身',
-          'capabilities': <String>['app.invoke', 'diary.list'],
-          'writeCapabilities': <String>[],
-          'capabilitySpecs': <Map<String, dynamic>>[_openCodeAppInvokeSpec()],
-          'approvalMode': 'trust',
-        },
+      daemon1.deviceStore!.upsertDevice(
+        botId: 'bot_dev',
+        terminalId: 'dev_1',
+        name: '书房分身',
+        capabilities: const <String>['app.invoke', 'diary.list'],
+        writeCapabilities: const <String>[],
+        capabilitySpecs: <Map<String, dynamic>>[_openCodeAppInvokeSpec()],
+        approvalMode: 'trust',
       );
       final events = <Map<String, dynamic>>[];
       final eventSub = daemon1.eventBus!.stream.listen(events.add);
@@ -476,16 +470,13 @@ void main() {
       client.close();
       await daemon.stop();
     });
-    await client.invoke(
-      'hub.device.upsert',
-      args: <String, dynamic>{
-        'botId': 'bot_dev',
-        'terminalId': 'dev_1',
-        'name': '书房分身',
-        'capabilities': <String>['diary.list', 'app.invoke'],
-        'writeCapabilities': <String>[],
-        'approvalMode': 'trust',
-      },
+    daemon.deviceStore!.upsertDevice(
+      botId: 'bot_dev',
+      terminalId: 'dev_1',
+      name: '书房分身',
+      capabilities: const <String>['diary.list', 'app.invoke'],
+      writeCapabilities: const <String>[],
+      approvalMode: 'trust',
     );
     final created = await client.invoke(
       'chat.topic.create',
@@ -670,18 +661,15 @@ void main() {
     });
 
     Future<void> upsertDevice(List<Map<String, dynamic>> specs) async {
-      await client.invoke(
-        'hub.device.upsert',
-        args: <String, dynamic>{
-          'botId': 'bot_dev',
-          'terminalId': 'dev_1',
-          'name': '书房分身',
-          'platform': 'linux',
-          'capabilities': <String>['app.invoke', 'diary.list'],
-          'writeCapabilities': <String>[],
-          'capabilitySpecs': specs,
-          'approvalMode': 'trust',
-        },
+      daemon.deviceStore!.upsertDevice(
+        botId: 'bot_dev',
+        terminalId: 'dev_1',
+        name: '书房分身',
+        platform: 'linux',
+        capabilities: const <String>['app.invoke', 'diary.list'],
+        writeCapabilities: const <String>[],
+        capabilitySpecs: specs,
+        approvalMode: 'trust',
       );
     }
 

@@ -41,13 +41,8 @@ const Map<String, String> architectureRules = {
 /// 页面（`lib/screens/**`）不得直接 import 的账号/云端传输服务。
 ///
 /// 存量例外：
-/// - `terminal_platforms_page.dart` 保留账号控制器为空时的测试/独立宿主注入回退；
 /// - `apps_page.dart` / `chat_page.dart` 在未登录时回退终端凭据直读清单。
 const Map<String, List<String>> screensDirectServiceAllowList = {
-  'lib/screens/terminal_platforms_page.dart': <String>[
-    'services/chat/pairing_service.dart',
-    'services/chat/enroll_service.dart',
-  ],
   'lib/screens/apps_page.dart': <String>[
     'services/chat/inventory_service.dart',
   ],
@@ -66,7 +61,6 @@ const Map<String, List<String>> screensDirectServiceAllowList = {
 /// 禁止页面直接 import 的传输服务路径片段。
 const List<String> screensForbiddenServiceImports = <String>[
   'services/chat/pairing_service.dart',
-  'services/chat/enroll_service.dart',
   'services/chat/inventory_service.dart',
   'satellite_core/src/artifact_index_client.dart',
 ];

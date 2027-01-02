@@ -27,7 +27,6 @@ LGroup Hub daemon $kHubCoreVersion
                    [--backup-interval SECONDS]
                    [--backup-key-protection file|dpapi|passphrase]
                    [--backup-key-passphrase PASSPHRASE]
-                   [--pair-api-url URL] [--pair-api-token TOKEN] [--hub-name NAME]
   lgroup-hub status [--data-dir DIR]
   lgroup-hub backup <status|run|push|verify|restore|restore-attachments> [--data-dir DIR]
                    [--source outbox|cloud] [--export FILE]
@@ -41,7 +40,6 @@ LGroup Hub daemon $kHubCoreVersion
   lgroup-hub host verify <file> [--passphrase PASS]
   lgroup-hub host handoff [--migrated-to TEXT] [--note TEXT] [--stop] [--data-dir DIR]
   lgroup-hub host handoff-cancel [--data-dir DIR]
-  lgroup-hub pair <code|status|cancel> [--data-dir DIR] [--hub-name NAME] [--code CODE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
   lgroup-hub version
@@ -71,10 +69,6 @@ LGroup Hub daemon $kHubCoreVersion
   --token TOKEN               backup restore 从云端拉取时覆盖 Authorization Bearer 令牌
   --target FILE               backup restore 写入指定 hub.db 路径（默认当前活动库）
   --dry-run                   backup restore 只校验并输出报告，不写回目标库
-  --pair-api-url URL          一次性配对码会合端点（lg-server 基址，如 https://host）
-  --pair-api-token TOKEN      配对会合端点鉴权令牌（作为 Authorization: Bearer 头发送）
-  --hub-name NAME             生成配对码时上报的 Hub 显示名（可选）
-  --code CODE                 查询/取消指定配对码（pair status 可选；默认当前活动配对码）
   --passphrase PASS           host 迁移包口令（或环境变量 LGROUP_HUB_MIGRATION_PASSPHRASE）
   --include-identity          host export 时把旧 identity.json 一并加密进包（默认不带旧私钥）
   --reuse-identity            host import 时复用包内旧 identity.json（默认新主机生成新身份密钥）
@@ -128,8 +122,6 @@ Future<int> runHubCli(
       return _backup(paths, parsed, out, err);
     case 'host':
       return _host(paths, parsed, out, err, env);
-    case 'pair':
-      return _pair(paths, parsed, out, err);
     case 'invoke':
       return _invoke(paths, parsed, out, err);
     case 'shutdown':
@@ -183,18 +175,6 @@ Future<int> _serve(
       return 64;
     }
     backupEndpoint = uri;
-  }
-  final pairingRaw = parsed.pairApiUrl?.trim() ?? '';
-  Uri? pairingEndpoint;
-  if (pairingRaw.isNotEmpty) {
-    final uri = Uri.tryParse(pairingRaw);
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
-      err.writeln('错误：--pair-api-url 必须是 http:// 或 https:// 地址');
-      return 64;
-    }
-    pairingEndpoint = uri;
   }
   final backupIntervalSeconds = parsed.backupIntervalSeconds ?? 300;
   if (backupIntervalSeconds <= 0) {
@@ -258,13 +238,6 @@ Future<int> _serve(
     backupInterval: Duration(seconds: backupIntervalSeconds),
     backupKeyProtection: backupKeyProtection,
     backupKeyPassphrase: parsed.backupKeyPassphrase,
-    pairingEndpoint: pairingEndpoint,
-    pairingHeaders: (parsed.pairApiToken?.trim() ?? '').isEmpty
-        ? const <String, dynamic>{}
-        : <String, dynamic>{
-            'authorization': 'Bearer ${parsed.pairApiToken!.trim()}',
-          },
-    pairingHubName: parsed.hubName?.trim() ?? '',
   );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
@@ -564,61 +537,6 @@ Future<int> _host(
   }
 }
 
-Future<int> _pair(
-  HubPaths paths,
-  _ParsedArgs parsed,
-  StringSink out,
-  StringSink err,
-) async {
-  if (parsed.positional.length < 2) {
-    err.writeln('错误：pair 需要 code / status / cancel 子命令');
-    return 64;
-  }
-  final action = parsed.positional[1];
-  final code = (parsed.pairCode ?? '').trim().isNotEmpty
-      ? parsed.pairCode!.trim()
-      : (parsed.positional.length >= 3 ? parsed.positional[2].trim() : '');
-  final String command;
-  final Map<String, dynamic> args;
-  switch (action) {
-    case 'code':
-      command = 'hub.pair.code';
-      args = <String, dynamic>{
-        if ((parsed.hubName ?? '').trim().isNotEmpty)
-          'hubName': parsed.hubName!.trim(),
-      };
-    case 'status':
-      command = 'hub.pair.status';
-      args = <String, dynamic>{if (code.isNotEmpty) 'code': code};
-    case 'cancel':
-      command = 'hub.pair.cancel';
-      args = const <String, dynamic>{};
-    default:
-      err.writeln('错误：未知 pair 子命令 $action');
-      err.writeln();
-      err.write(_usage);
-      return 64;
-  }
-  final client = HubControlClient(paths);
-  try {
-    final result = await client.invoke(
-      command,
-      args: args,
-      principalId: parsed.principalId ?? 'cli',
-    );
-    out.writeln(const JsonEncoder.withIndent('  ').convert(result));
-    return 0;
-  } on HubNotRunningException catch (error) {
-    err.writeln(error.message);
-    return 2;
-  } on HubControlException catch (error) {
-    err.writeln('配对码命令失败：${error.message}');
-    return 1;
-  } finally {
-    client.close();
-  }
-}
-
 Future<int> _invoke(
   HubPaths paths,
   _ParsedArgs parsed,
@@ -712,10 +630,6 @@ class _ParsedArgs {
     this.backupRestoreToken,
     this.backupTargetPath,
     this.backupDryRun = false,
-    this.pairApiUrl,
-    this.pairApiToken,
-    this.hubName,
-    this.pairCode,
     this.passphrase,
     this.includeIdentity = false,
     this.reuseIdentity = false,
@@ -753,10 +667,6 @@ class _ParsedArgs {
   final String? backupRestoreToken;
   final String? backupTargetPath;
   final bool backupDryRun;
-  final String? pairApiUrl;
-  final String? pairApiToken;
-  final String? hubName;
-  final String? pairCode;
   final String? passphrase;
   final bool includeIdentity;
   final bool reuseIdentity;
@@ -794,10 +704,6 @@ class _ParsedArgs {
     String? backupRestoreToken;
     String? backupTargetPath;
     var backupDryRun = false;
-    String? pairApiUrl;
-    String? pairApiToken;
-    String? hubName;
-    String? pairCode;
     String? passphrase;
     var includeIdentity = false;
     var reuseIdentity = false;
@@ -1051,38 +957,6 @@ class _ParsedArgs {
         }
         continue;
       }
-      final pairApiUrlInline = inlineValue('--pair-api-url');
-      if (arg == '--pair-api-url' || pairApiUrlInline != null) {
-        pairApiUrl = pairApiUrlInline ?? takeValue(i, '--pair-api-url');
-        if (pairApiUrlInline == null) {
-          i++;
-        }
-        continue;
-      }
-      final pairApiTokenInline = inlineValue('--pair-api-token');
-      if (arg == '--pair-api-token' || pairApiTokenInline != null) {
-        pairApiToken = pairApiTokenInline ?? takeValue(i, '--pair-api-token');
-        if (pairApiTokenInline == null) {
-          i++;
-        }
-        continue;
-      }
-      final hubNameInline = inlineValue('--hub-name');
-      if (arg == '--hub-name' || hubNameInline != null) {
-        hubName = hubNameInline ?? takeValue(i, '--hub-name');
-        if (hubNameInline == null) {
-          i++;
-        }
-        continue;
-      }
-      final codeInline = inlineValue('--code');
-      if (arg == '--code' || codeInline != null) {
-        pairCode = codeInline ?? takeValue(i, '--code');
-        if (codeInline == null) {
-          i++;
-        }
-        continue;
-      }
       final passphraseInline = inlineValue('--passphrase');
       if (arg == '--passphrase' || passphraseInline != null) {
         passphrase = passphraseInline ?? takeValue(i, '--passphrase');
@@ -1141,10 +1015,6 @@ class _ParsedArgs {
       backupRestoreToken: backupRestoreToken,
       backupTargetPath: backupTargetPath,
       backupDryRun: backupDryRun,
-      pairApiUrl: pairApiUrl,
-      pairApiToken: pairApiToken,
-      hubName: hubName,
-      pairCode: pairCode,
       passphrase: passphrase,
       includeIdentity: includeIdentity,
       reuseIdentity: reuseIdentity,

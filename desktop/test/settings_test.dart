@@ -230,9 +230,7 @@ void main() {
     expect(find.text('查看最近的运行日志，或打开日志目录'), findsOneWidget);
   });
 
-  testWidgets('shows the read-only terminal platform page', (tester) async {
-    // 终端模块已改造为「分身」页：页头 + 主终端席位（桌面 / 移动）+ 分身网格。
-    // 放大会话窗口才能一屏渲染完，避免 ListView 懒加载把下面的卡片跳过。
+  testWidgets('shows the Hub-only terminal platform page', (tester) async {
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -243,19 +241,13 @@ void main() {
         home: TerminalPlatformsPage(dataDirectory: dataDirectory),
       ),
     );
-    // 页面每 20 秒轮询一次在线实例，pumpAndSettle 会一直有新帧而超时；
-    // 这里只推两帧让首屏（含凭据读取）落定。
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    // 未登录时仍渲染页头、两个主终端槽位与分身网格的说明。
+    // 主终端服务未注入时仍渲染「分身」页头与 Hub 服务引导，不再出现旧云端席位。
     expect(find.text('分身'), findsOneWidget);
-    expect(find.textContaining('账号下的分身实例'), findsOneWidget);
-    expect(find.text('主终端席位'), findsOneWidget);
-    expect(find.text('桌面主终端'), findsOneWidget);
-    expect(find.text('移动主终端'), findsOneWidget);
-    expect(find.text('分身网格'), findsOneWidget);
-    // 未登录时「新增分身」仍在，只是不可点。
-    expect(find.text('新增分身'), findsOneWidget);
+    expect(find.textContaining('主终端服务尚未就绪'), findsOneWidget);
+    expect(find.text('主终端席位'), findsNothing);
+    expect(find.text('分身网格'), findsNothing);
   });
 }
