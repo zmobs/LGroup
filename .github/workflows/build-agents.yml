@@ -67,17 +67,19 @@ jobs:
             return 0
           }
           macos_matrix='[]'
-          if need macos arm64; then
-            macos_matrix="$(jq -c '. + [{"runner":"macos-15","arch":"arm64"}]' <<<"$macos_matrix")"
-          fi
+          # 临时只保留 macOS x64，其余组合先隐藏不构建；恢复时补回下面的分支。
+          # if need macos arm64; then
+          #   macos_matrix="$(jq -c '. + [{"runner":"macos-15","arch":"arm64"}]' <<<"$macos_matrix")"
+          # fi
           if need macos x64; then
             macos_matrix="$(jq -c '. + [{"runner":"macos-15-intel","arch":"x64"}]' <<<"$macos_matrix")"
           fi
-          if need linux x64; then
-            echo "linux_app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "linux_app=false" >> "$GITHUB_OUTPUT"
-          fi
+          # if need linux x64; then
+          #   echo "linux_app=true" >> "$GITHUB_OUTPUT"
+          # else
+          #   echo "linux_app=false" >> "$GITHUB_OUTPUT"
+          # fi
+          echo "linux_app=false" >> "$GITHUB_OUTPUT"
           echo "macos_matrix=${macos_matrix}" >> "$GITHUB_OUTPUT"
 
   macos:
