@@ -73,25 +73,31 @@ abstract class TaskRun extends ChangeNotifier {
         TaskStatus.pending: <TaskStatus>{
           TaskStatus.starting,
           TaskStatus.running,
+          TaskStatus.stopping,
           TaskStatus.skipped,
           TaskStatus.cancelled,
+          TaskStatus.timeout,
         },
         TaskStatus.starting: <TaskStatus>{
           TaskStatus.running,
+          TaskStatus.stopping,
           TaskStatus.succeeded,
           TaskStatus.failed,
           TaskStatus.cancelled,
+          TaskStatus.timeout,
         },
         TaskStatus.running: <TaskStatus>{
           TaskStatus.stopping,
           TaskStatus.succeeded,
           TaskStatus.failed,
           TaskStatus.cancelled,
+          TaskStatus.timeout,
         },
         TaskStatus.stopping: <TaskStatus>{
           TaskStatus.succeeded,
           TaskStatus.failed,
           TaskStatus.cancelled,
+          TaskStatus.timeout,
         },
       };
 

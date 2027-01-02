@@ -6,8 +6,9 @@ import 'package:lgroup_task_core/lgroup_task_core.dart';
 /// 一次性任务与计划任务的每次执行共用这一套状态，任务中心、任务页和调度器
 /// 不再各自维护一套相似但不等价的枚举。
 ///
-/// - [pending]：历史状态，保留给旧数据与契约；生产代码不再写入待开始的执行记录
-///   （「将来才会发生的事」由计划任务定义表达，见「计划任务」视图）。
+/// - [pending]：已提交、在队列中等待启动；`TaskManager.submit` 会先写入
+///   pending 记录，真正开始执行后再迁移到 starting / running。它不属于
+///   [isActive]，但仍在进行中分区且可被取消。
 /// - [starting]：已触发，正在准备执行环境（创建进程 / 装配权限）。
 /// - [running]：正在执行。
 /// - [stopping]：已请求停止，等待资源释放。
@@ -39,9 +40,10 @@ extension TaskStatusX on TaskStatus {
   /// 界面分区归属。
   TaskBucket get bucket => isFinished ? TaskBucket.finished : TaskBucket.active;
 
-  /// 还在过程中（启动中 / 运行中 / 正在退出）。
+  /// 已经进入执行流程（启动中 / 运行中 / 正在退出），不含排队中的 pending。
   ///
-  /// 界面上都显示为「进行中」，也用来判断一条记录能否被收尾。
+  /// 界面上 pending 也显示为「进行中」，但它尚未占用执行槽位；判断能否取消
+  /// 需同时覆盖 pending（见 TaskManager.isRecordCancelable）。
   bool get isActive =>
       this == TaskStatus.starting ||
       this == TaskStatus.running ||

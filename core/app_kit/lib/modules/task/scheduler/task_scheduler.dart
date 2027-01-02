@@ -193,7 +193,9 @@ class TaskScheduler extends ChangeNotifier {
       await _flushDeferred(now);
       final due = [
         for (final entry in _nextRunAt.entries)
-          if (_jobs.containsKey(entry.key) && !entry.value.isAfter(now))
+          if (_jobs.containsKey(entry.key) &&
+              !_deferred.containsKey(entry.key) &&
+              !entry.value.isAfter(now))
             entry.key,
       ]..sort((a, b) => _nextRunAt[a]!.compareTo(_nextRunAt[b]!));
 
@@ -203,17 +205,20 @@ class TaskScheduler extends ChangeNotifier {
         if (job == null || dueAt == null || dueAt.isAfter(now)) {
           continue;
         }
-        _advance(job, now);
         if (_running.contains(id)) {
+          _advance(job, now);
           _recordSkipped(job, '上一次执行尚未结束');
         } else if (job.precondition != null &&
             !job.precondition!.isSatisfied(_metrics)) {
           await _handleUnmetPrecondition(job, dueAt, now);
-        } else if (job.concurrent) {
-          // 长任务不阻塞同轮其它任务；执行记录/异常仍由 _execute 收口。
-          unawaited(_execute(job));
         } else {
-          await _execute(job);
+          _advance(job, now);
+          if (job.concurrent) {
+            // 长任务不阻塞同轮其它任务；执行记录/异常仍由 _execute 收口。
+            unawaited(_execute(job));
+          } else {
+            await _execute(job);
+          }
         }
         count++;
       }
@@ -252,14 +257,21 @@ class TaskScheduler extends ChangeNotifier {
   ) async {
     final precondition = job.precondition!;
     if (!job.deferWhenUnmet) {
+      _advance(job, now);
       _recordSkipped(job, '前置条件未满足：${precondition.describe()}');
       return;
     }
     final deadline = job.deferDeadline ?? dueAt.add(const Duration(hours: 24));
     if (!now.isBefore(deadline)) {
+      _advance(job, now);
       _recordSkipped(job, '前置条件未满足，已过期');
       await job.onDeferredExpired?.call();
       return;
+    }
+    if (job.schedule.kind == TaskScheduleKind.oneShot) {
+      _nextRunAt[job.id] = deadline;
+    } else {
+      _advance(job, now);
     }
     _deferred[job.id] = _DeferredEntry(
       job: job,
@@ -294,6 +306,7 @@ class TaskScheduler extends ChangeNotifier {
         if (!now.isBefore(entry.deadline)) {
           _deferred.remove(id);
           final job = entry.job;
+          _removeOneShot(job.id, job.schedule);
           _recordSkipped(job, '前置条件未满足，已过期');
           await job.onDeferredExpired?.call();
           _notify();
@@ -308,6 +321,7 @@ class TaskScheduler extends ChangeNotifier {
         }
         _deferred.remove(id);
         final job = entry.job;
+        _removeOneShot(job.id, job.schedule);
         if (job.concurrent) {
           unawaited(_execute(job));
         } else {
@@ -316,6 +330,13 @@ class TaskScheduler extends ChangeNotifier {
       }
     } finally {
       _flushingDeferred = false;
+    }
+  }
+
+  void _removeOneShot(String id, TaskSchedule schedule) {
+    if (schedule.kind == TaskScheduleKind.oneShot) {
+      _jobs.remove(id);
+      _nextRunAt.remove(id);
     }
   }
 
@@ -360,6 +381,14 @@ class TaskScheduler extends ChangeNotifier {
         stackTrace: stackTrace,
       );
       outcome = TaskOutcome.failed(detail: '$error');
+      if (job.record) {
+        _taskCenter.recordFinished(
+          source: source,
+          label: job.label,
+          status: TaskStatus.failed,
+          detail: outcome.detail,
+        );
+      }
     } finally {
       _running.remove(job.id);
       _notify();

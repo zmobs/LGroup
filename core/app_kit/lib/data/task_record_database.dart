@@ -58,37 +58,73 @@ class TaskRecordDatabase {
 
   Future<T> _enqueue<T>(Future<T> Function(Database db) action) {
     final completer = Completer<T>();
-    _queue = _queue.then((_) async {
-      WorkspaceLease? lease;
-      try {
-        await directory.create(recursive: true);
-        _ensureFactory();
-        lease = await WorkspaceDatabase.instance.acquire(
-          WorkspaceDomainRequest(
-            directory: directory,
-            domain: 'tasks',
-            version: schemaVersion,
-            onCreate: _createSchema,
-            onUpgrade: _upgradeSchema,
-            legacyFile: File(p.join(directory.path, fileName)),
-            openLegacy: _openLegacy,
-          ),
-        );
-        final result = await action(lease.database);
+    Future<void> run() => _runQueued(action, completer);
+    _queue = _queue.then<void>(
+      (_) => run(),
+      onError: (Object _, StackTrace __) => run(),
+    );
+    return completer.future;
+  }
+
+  /// 串行执行一次操作：action 与租约关闭的异常都在这里收口，永不逃出队列链，
+  /// 同时保证 [completer] 在任意路径下只完成一次。
+  Future<void> _runQueued<T>(
+    Future<T> Function(Database db) action,
+    Completer<T> completer,
+  ) async {
+    WorkspaceLease? lease;
+    try {
+      await directory.create(recursive: true);
+      _ensureFactory();
+      lease = await WorkspaceDatabase.instance.acquire(
+        WorkspaceDomainRequest(
+          directory: directory,
+          domain: 'tasks',
+          version: schemaVersion,
+          onCreate: _createSchema,
+          onUpgrade: _upgradeSchema,
+          legacyFile: File(p.join(directory.path, fileName)),
+          openLegacy: _openLegacy,
+        ),
+      );
+      final result = await action(lease.database);
+      if (!completer.isCompleted) {
         completer.complete(result);
-      } catch (error, stackTrace) {
-        AppLogger.instance.error(
+      }
+    } catch (error, stackTrace) {
+      _logSafely(
+        () => AppLogger.instance.error(
           'TaskRecordDatabase',
           '任务记录数据库操作失败',
           error: error,
           stackTrace: stackTrace,
-        );
+        ),
+      );
+      if (!completer.isCompleted) {
         completer.completeError(error, stackTrace);
-      } finally {
-        await lease?.close();
       }
-    });
-    return completer.future;
+    } finally {
+      try {
+        await lease?.close();
+      } catch (error, stackTrace) {
+        _logSafely(
+          () => AppLogger.instance.warn(
+            'TaskRecordDatabase',
+            '任务记录数据库租约关闭失败',
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
+    }
+  }
+
+  static void _logSafely(void Function() log) {
+    try {
+      log();
+    } catch (_) {
+      // 日志本身异常也不能破坏串行队列。
+    }
   }
 
   static Future<void> _createSchema(DatabaseExecutor database) async {

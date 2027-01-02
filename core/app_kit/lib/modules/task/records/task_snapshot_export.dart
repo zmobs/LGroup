@@ -42,7 +42,7 @@ class TaskSnapshotExporter {
     final runId = record.runId;
     final checker = isCancelable;
     final canCancel =
-        record.isRunning &&
+        !record.status.isFinished &&
         runId != null &&
         (checker == null
             ? RunRegistry.instance.canCancel(runId)

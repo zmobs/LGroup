@@ -60,6 +60,7 @@ class TaskManager extends ChangeNotifier {
   Future<void>? _loadFuture;
   Future<void> _saveQueue = Future<void>.value();
   bool _saveScheduled = false;
+  bool _saveRequested = false;
 
   Directory get _directory => storageDirectory ?? _config.rootDirectory;
 
@@ -110,6 +111,9 @@ class TaskManager extends ChangeNotifier {
 
   /// 提交一次耗时任务：先等台账加载完成，再按策略排队/跳过/替换。
   Future<TaskRunHandle> submit(TaskSubmission submission) async {
+    if (_disposed) {
+      throw StateError('TaskManager 已释放，无法提交新任务');
+    }
     await load();
     final spec = submission.spec;
     final definitionId = spec.definitionId?.trim() ?? '';
@@ -145,7 +149,19 @@ class TaskManager extends ChangeNotifier {
         }
         if (spec.queuePolicy == TaskQueuePolicy.replace) {
           for (final run in existing) {
-            await cancel(runId: run.runId);
+            if (run.finished) {
+              continue;
+            }
+            final isQueued = run.state == TaskState.pending;
+            if (!isQueued && !run.submission.spec.cancelable) {
+              // 不可取消的旧运行只能等它自然结束，避免同定义并发。
+              await run.completer.future;
+              continue;
+            }
+            // 先请求取消（内部会启动宽限计时），再等旧运行真正退出 _active。
+            // 不直接 await cancel：即使驱动不响应 onCancel，宽限期也会兜底收口。
+            unawaited(cancel(runId: run.runId));
+            await run.completer.future;
           }
         }
       }
@@ -271,6 +287,12 @@ class TaskManager extends ChangeNotifier {
     run.cancelRequested = true;
     run.state = TaskState.stopping;
     _updateRecordStatus(run, TaskStatus.stopping, detail: '正在停止…');
+    run.graceTimer?.cancel();
+    run.graceTimer = Timer(queueConfig.timeoutGrace, () {
+      if (!run.finished) {
+        _finishRun(run, TaskState.cancelled, '已停止（取消等待超时，强制收口）');
+      }
+    });
     notifyListeners();
     try {
       final context = run.context;
@@ -288,6 +310,16 @@ class TaskManager extends ChangeNotifier {
         recordId: run.record?.id,
       );
     } catch (error) {
+      run.graceTimer?.cancel();
+      run.graceTimer = null;
+      if (run.finished) {
+        return RunCancelResult(
+          RunCancelStatus.notFound,
+          runId: runId,
+          recordId: run.record?.id,
+          message: '运行已经结束',
+        );
+      }
       run.cancelRequested = false;
       run.state = TaskState.running;
       _updateRecordStatus(run, TaskStatus.running, detail: '中断失败：$error');
@@ -442,6 +474,7 @@ class TaskManager extends ChangeNotifier {
     if (context != null) {
       unawaited(context.requestCancel().catchError((Object _) {}));
     }
+    run.graceTimer?.cancel();
     run.graceTimer = Timer(queueConfig.timeoutGrace, () {
       if (!run.finished) {
         _finishRun(run, TaskState.timeout, _timeoutDetail(run.spec.timeout));
@@ -592,6 +625,9 @@ class TaskManager extends ChangeNotifier {
   }
 
   void _setResultPreview(_ManagedRun run, String text) {
+    if (run.finished) {
+      return;
+    }
     final record = run.record;
     if (record != null) {
       setResultPreview(record, text);
@@ -630,9 +666,13 @@ class TaskManager extends ChangeNotifier {
     return known;
   }
 
-  /// 台账记录当前能否取消：只有本进程队列里可中断的运行/排队项为 true。
+  /// 台账记录当前能否取消：本进程队列里排队中(pending)或可中断的运行项为 true。
+  /// 终态、非本进程运行、以及正在请求停止的运行都返回 false。
   bool isRecordCancelable(TaskRecord record) {
-    return record.isRunning && _isRecordCancelableById(record.runId);
+    if (record.status.isFinished) {
+      return false;
+    }
+    return _isRecordCancelableById(record.runId);
   }
 
   bool _isRecordCancelableById(String? runId) {
@@ -1030,6 +1070,11 @@ class TaskManager extends ChangeNotifier {
     if (index < 0) {
       return;
     }
+    // pending / starting / running / stopping 仍未结束，删除会让托管运行
+    // 持有的 record 悬空，后续进度与收口都会静默丢失；直接忽略。
+    if (!_records[index].status.isFinished) {
+      return;
+    }
     _records.removeAt(index);
     notifyListeners();
     _scheduleSave();
@@ -1048,7 +1093,6 @@ class TaskManager extends ChangeNotifier {
   }
 
   Future<void> _load() async {
-    _loaded = true;
     var changed = false;
     try {
       final loaded = List<TaskRecord>.of(await _database.loadAll());
@@ -1094,12 +1138,15 @@ class TaskManager extends ChangeNotifier {
       if (changed) {
         await _database.replaceAll(_records);
       }
+      _loaded = true;
     } catch (error) {
       AppLogger.instance.warn('TaskManager', '读取任务记录失败', error: error);
     } finally {
       _loadFuture = null;
       notifyListeners();
-      await _exportSnapshot();
+      if (_loaded) {
+        await _exportSnapshot();
+      }
     }
   }
 
@@ -1172,14 +1219,26 @@ class TaskManager extends ChangeNotifier {
   }
 
   void _scheduleSave() {
+    _saveRequested = true;
     if (_saveScheduled) {
       return;
     }
     _saveScheduled = true;
-    _saveQueue = _saveQueue.then((_) async {
+    _saveQueue = _saveQueue.then((_) => _drainSaves());
+  }
+
+  Future<void> _drainSaves() async {
+    try {
+      while (_saveRequested) {
+        _saveRequested = false;
+        await _save();
+      }
+    } finally {
       _saveScheduled = false;
-      await _save();
-    });
+      if (_saveRequested) {
+        _scheduleSave();
+      }
+    }
   }
 
   Future<void> _save() async {
@@ -1191,6 +1250,10 @@ class TaskManager extends ChangeNotifier {
         await pendingLoad;
       }
     }
+    if (!_loaded) {
+      // 加载失败时内存里只有本会话记录，整表替换会冲掉磁盘旧历史。
+      return;
+    }
     try {
       await _database.replaceAll(_records);
       await _exportSnapshot();
@@ -1201,10 +1264,18 @@ class TaskManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) {
+      return;
+    }
     _disposed = true;
-    for (final run in _active.values) {
-      run.timeoutTimer?.cancel();
-      run.graceTimer?.cancel();
+    final runs = _active.values.toList(growable: false);
+    for (final run in runs) {
+      if (run.finished) {
+        run.timeoutTimer?.cancel();
+        run.graceTimer?.cancel();
+        continue;
+      }
+      _finishRun(run, TaskState.cancelled, '任务管理器已释放');
     }
     _active.clear();
     _queue.clear();

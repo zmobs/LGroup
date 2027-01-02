@@ -440,4 +440,89 @@ void main() {
     expect(await scheduler.checkDue(), 0);
     expect(runs, 0);
   });
+
+  test('一次性延迟任务仍可从 jobs/nextRunAtOf 观察，并可 runNow 立即执行', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var runs = 0;
+    final deadline = now.add(const Duration(hours: 1));
+    scheduler.register(
+      job(
+        id: 'deferred-once',
+        schedule: TaskSchedule.oneShot(now),
+        precondition: const TaskPrecondition.metric('vault.unlocked'),
+        deferWhenUnmet: true,
+        deferDeadline: deadline,
+        onRun: () async {
+          runs++;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+
+    expect(await scheduler.checkDue(), 1);
+    expect(runs, 0);
+    expect(scheduler.isDeferred('deferred-once'), isTrue);
+    expect(scheduler.jobs.map((job) => job.id), contains('deferred-once'));
+    expect(scheduler.nextRunAtOf('deferred-once'), deadline);
+
+    // 延迟等待期间不会在 checkDue 中被重复触发或重复计数。
+    expect(await scheduler.checkDue(), 0);
+    expect(runs, 0);
+    expect(scheduler.isDeferred('deferred-once'), isTrue);
+
+    final outcome = await scheduler.runNow('deferred-once');
+    expect(outcome, isNotNull);
+    expect(runs, 1);
+    expect(scheduler.isDeferred('deferred-once'), isFalse);
+    expect(
+      scheduler.jobs.map((job) => job.id),
+      isNot(contains('deferred-once')),
+    );
+    expect(scheduler.nextRunAtOf('deferred-once'), isNull);
+  });
+
+  test('一次性延迟任务过期后跳过、回调并移除任务', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var expired = 0;
+    scheduler.register(
+      job(
+        id: 'deferred-expire',
+        schedule: TaskSchedule.oneShot(now),
+        precondition: const TaskPrecondition.metric('vault.unlocked'),
+        deferWhenUnmet: true,
+        deferDeadline: now.add(const Duration(minutes: 10)),
+        onDeferredExpired: () async {
+          expired++;
+        },
+        onRun: () async => const TaskOutcome.succeeded(),
+      ),
+    );
+
+    expect(await scheduler.checkDue(), 1);
+    expect(scheduler.isDeferred('deferred-expire'), isTrue);
+    expect(scheduler.jobs.map((job) => job.id), contains('deferred-expire'));
+
+    now = now.add(const Duration(minutes: 11));
+    expect(await scheduler.checkDue(), 0);
+    expect(expired, 1);
+    expect(scheduler.isDeferred('deferred-expire'), isFalse);
+    expect(scheduler.jobs, isEmpty);
+    expect(scheduler.nextRunAtOf('deferred-expire'), isNull);
+    expect(center.records.single.status, TaskStatus.skipped);
+    expect(center.records.single.detail, contains('已过期'));
+  });
 }

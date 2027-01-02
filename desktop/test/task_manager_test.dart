@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/models/task_record.dart';
 import 'package:lgroup_task_core/lgroup_task_core.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_snapshot_export.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_context.dart';
 import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/modules/task/runtime/task_submission.dart';
+import 'package:path/path.dart' as p;
 
 TaskSpec spec({
   String label = '任务',
@@ -244,6 +247,18 @@ void main() {
       ),
     );
     expect(manager.activeRunOf(second.runId)!.state, TaskState.pending);
+    final pendingRecord = manager.records.firstWhere(
+      (record) => record.runId == second.runId,
+    );
+    expect(pendingRecord.status, TaskStatus.pending);
+    expect(manager.isRecordCancelable(pendingRecord), isTrue);
+    expect(
+      TaskSnapshotExporter.toEntry(
+        pendingRecord,
+        isCancelable: (_) => true,
+      ).cancelable,
+      isTrue,
+    );
     final result = await second.cancel();
     expect(result.status, RunCancelStatus.accepted);
     final outcome = await second.done;
@@ -255,9 +270,116 @@ void main() {
     );
     expect(record.status, TaskStatus.cancelled);
     expect(record.detail, contains('已取消排队'));
+    expect(manager.isRecordCancelable(record), isFalse);
+    expect(
+      TaskSnapshotExporter.toEntry(
+        record,
+        isCancelable: (_) => true,
+      ).cancelable,
+      isFalse,
+    );
 
     gate.complete();
     await first.done;
+  });
+
+  test('replace 遇到不可取消旧任务时等待其结束再启动，避免同定义并发', () async {
+    final gate = Completer<void>();
+    final order = <String>[];
+    final first = await manager.submit(
+      TaskSubmission(
+        spec: spec(
+          label: '播放',
+          definitionId: 'audio',
+          cancelable: false,
+          queuePolicy: TaskQueuePolicy.replace,
+        ),
+        work: (_) async {
+          order.add('first');
+          await gate.future;
+          return const TaskOutcome.succeeded(detail: 'first done');
+        },
+      ),
+    );
+    final secondFuture = manager.submit(
+      TaskSubmission(
+        spec: spec(
+          label: '播放',
+          definitionId: 'audio',
+          cancelable: false,
+          queuePolicy: TaskQueuePolicy.replace,
+        ),
+        work: (_) async {
+          order.add('second');
+          return const TaskOutcome.succeeded(detail: 'second done');
+        },
+      ),
+    );
+    await pumpEventQueue();
+    expect(order, <String>['first']);
+    expect(
+      manager.activeRuns
+          .where((run) => run.spec.definitionId == 'audio')
+          .length,
+      1,
+    );
+    gate.complete();
+    await first.done;
+    final second = await secondFuture;
+    expect((await second.done).isSucceeded, isTrue);
+    expect(order, <String>['first', 'second']);
+  });
+
+  test('replace 等待可取消旧任务宽限收口后再启动新任务', () async {
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    final order = <String>[];
+    final first = await manager.submit(
+      TaskSubmission(
+        spec: spec(
+          label: '播放',
+          definitionId: 'audio',
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.replace,
+        ),
+        onCancel: () async {},
+        work: (_) async {
+          order.add('first');
+          started.complete();
+          await gate.future;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+    await started.future;
+    final secondFuture = manager.submit(
+      TaskSubmission(
+        spec: spec(
+          label: '播放',
+          definitionId: 'audio',
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.replace,
+        ),
+        work: (_) async {
+          order.add('second');
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+    await pumpEventQueue();
+    expect(manager.activeRunOf(first.runId)!.state, TaskState.stopping);
+    expect(order, <String>['first']);
+    final second = await secondFuture;
+    expect((await second.done).isSucceeded, isTrue);
+    expect(order, <String>['first', 'second']);
+    await first.done;
+    await manager.idle;
+    final firstRecord = manager.records.firstWhere(
+      (record) => record.runId == first.runId,
+    );
+    expect(firstRecord.status, TaskStatus.cancelled);
+    gate.complete();
+    await pumpEventQueue();
   });
 
   test('取消运行中的任务先进入 stopping，再按取消收口', () async {
@@ -291,6 +413,60 @@ void main() {
       (record) => record.runId == handle.runId,
     );
     expect(record.status, TaskStatus.cancelled);
+  });
+
+  test('取消后驱动不返回，宽限期到强制收口为 cancelled 并释放额度', () async {
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    TaskExecutionContext? captured;
+    final handle = await manager.submit(
+      TaskSubmission(
+        spec: spec(label: '卡住的驱动', cancelable: true),
+        onCancel: () async {},
+        work: (context) async {
+          captured = context;
+          started.complete();
+          await gate.future;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+    await started.future;
+    final result = await handle.cancel();
+    expect(result.status, RunCancelStatus.accepted);
+    expect(manager.activeRunOf(handle.runId)!.state, TaskState.stopping);
+    final outcome = await handle.done;
+    expect(outcome.isCancelled, isTrue);
+    expect(outcome.detail, isNotEmpty);
+    expect(manager.activeRunOf(handle.runId), isNull);
+    expect(manager.runningCount, 0);
+    await manager.idle;
+    final record = manager.records.firstWhere(
+      (record) => record.runId == handle.runId,
+    );
+    expect(record.status, TaskStatus.cancelled);
+
+    captured!.attachAudit(
+      fingerprint: 'late-fp',
+      commit: 'late-commit',
+      dirty: true,
+    );
+    captured!.setResultPreview('迟到结果');
+    final after = manager.records.firstWhere(
+      (record) => record.runId == handle.runId,
+    );
+    expect(after.fingerprint, isNull);
+    expect(after.resultPreview, isNull);
+
+    final next = await manager.submit(
+      TaskSubmission(
+        spec: spec(label: '后继任务'),
+        work: (_) async => const TaskOutcome.succeeded(),
+      ),
+    );
+    expect((await next.done).isSucceeded, isTrue);
+    gate.complete();
+    await pumpEventQueue();
   });
 
   test('不可取消的运行拒绝取消并保持运行', () async {
@@ -376,6 +552,131 @@ void main() {
     final restored = reloaded.records.single;
     expect(restored.artifactPath, '/tmp/out.bin');
     expect(restored.logPath, '/tmp/run.log');
+  });
+
+  test('dispose 收口活动运行并完成 completer，之后 submit 明确报错', () async {
+    final gate = Completer<void>();
+    final handle = await manager.submit(
+      TaskSubmission(
+        spec: spec(label: '运行中'),
+        work: (_) async {
+          await gate.future;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+    expect(manager.activeRuns, hasLength(1));
+    manager.dispose();
+    final outcome = await handle.done;
+    expect(outcome.isCancelled, isTrue);
+    expect(outcome.detail, isNotEmpty);
+    expect(manager.activeRuns, isEmpty);
+    await expectLater(
+      manager.submit(
+        TaskSubmission(
+          spec: spec(label: '释放后'),
+          work: (_) async => const TaskOutcome.succeeded(),
+        ),
+      ),
+      throwsStateError,
+    );
+    gate.complete();
+    await pumpEventQueue();
+  });
+
+  test('加载失败不标记已加载，修复存储后可重试且保留内存记录', () async {
+    final blockerPath = p.join(temp.path, 'blocker');
+    await File(blockerPath).writeAsString('not a directory');
+    final broken = TaskManager(storageDirectory: Directory(blockerPath));
+    addTearDown(() async {
+      broken.dispose();
+      await broken.idle;
+    });
+    await broken.load();
+    expect(broken.loaded, isFalse);
+
+    broken.beginExternal(source: TaskRecordSource.chatDispatch, label: '内存记录');
+    await broken.idle;
+    expect(broken.loaded, isFalse);
+    expect(broken.records.single.label, '内存记录');
+
+    await File(blockerPath).delete();
+    await broken.load();
+    expect(broken.loaded, isTrue);
+    await broken.idle;
+
+    final reloaded = TaskManager(storageDirectory: Directory(blockerPath));
+    addTearDown(reloaded.dispose);
+    await reloaded.load();
+    expect(reloaded.records.single.label, '内存记录');
+  });
+
+  test('快速连续 updateProgress 合并保存，idle 后落盘最新进度', () async {
+    final record = manager.begin(
+      source: TaskRecordSource.backup,
+      label: '快速同步',
+    );
+    await manager.idle;
+    for (var index = 1; index <= 100; index++) {
+      manager.updateProgress(
+        record,
+        completed: index,
+        total: 100,
+        detail: '进度 $index',
+      );
+    }
+    await manager.idle;
+
+    final reloaded = TaskManager(storageDirectory: temp);
+    addTearDown(reloaded.dispose);
+    await reloaded.load();
+    final saved = reloaded.records.single;
+    expect(saved.progressCompleted, 100);
+    expect(saved.progressTotal, 100);
+    expect(saved.detail, contains('进度 100'));
+  });
+
+  test('remove 活动记录无操作，完成后仍能落账，终态可删除', () async {
+    final gate = Completer<void>();
+    final handle = await manager.submit(
+      TaskSubmission(
+        spec: spec(label: '运行中不可删'),
+        work: (_) async {
+          await gate.future;
+          return const TaskOutcome.succeeded(detail: '完成');
+        },
+      ),
+    );
+    final running = manager.records.firstWhere(
+      (record) => record.runId == handle.runId,
+    );
+    expect(running.status, TaskStatus.running);
+    manager.remove(running.id);
+    expect(manager.records.any((record) => record.id == running.id), isTrue);
+
+    manager.recordFinished(
+      source: TaskRecordSource.quickTool,
+      label: '排队中',
+      status: TaskStatus.pending,
+    );
+    final pending = manager.records.firstWhere(
+      (record) => record.label == '排队中',
+    );
+    manager.remove(pending.id);
+    expect(manager.records.any((record) => record.id == pending.id), isTrue);
+
+    gate.complete();
+    final outcome = await handle.done;
+    expect(outcome.isSucceeded, isTrue);
+    await manager.idle;
+    final finished = manager.records.firstWhere(
+      (record) => record.id == running.id,
+    );
+    expect(finished.status, TaskStatus.succeeded);
+    expect(finished.detail, contains('完成'));
+    manager.remove(finished.id);
+    expect(manager.records.any((record) => record.id == finished.id), isFalse);
+    await manager.idle;
   });
 
   test('重启后残留的进行中记录标记为应用关闭中断', () async {
