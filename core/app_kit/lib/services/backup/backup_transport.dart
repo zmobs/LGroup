@@ -6,6 +6,7 @@ import 'backup_support.dart';
 import 'baidu_oauth.dart';
 import 'baidu_drive_client.dart';
 import 'baidu_provider_driver.dart';
+import 'cstcloud_provider_driver.dart';
 import 'local_provider_driver.dart';
 
 /// 备份位置的传输层：通过供应商注册表按 `kind` 创建 provider，并缓存已建好的目录。
@@ -24,6 +25,7 @@ class BackupTransport {
                oauth: oauth,
                legacyProviderFactory: providerFactory,
              ),
+             CstCloudProviderDriver(httpClient: httpClient),
              LocalDirectoryProviderDriver(),
            ]);
 

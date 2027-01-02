@@ -18,6 +18,7 @@ import 'backup_provider_config.dart';
 import 'backup_service.dart';
 import 'baidu_oauth.dart';
 import 'baidu_provider_driver.dart';
+import 'cstcloud_provider_driver.dart';
 import 'local_provider_driver.dart';
 import '../vault/vault_folder_cipher.dart';
 
@@ -525,6 +526,7 @@ class BackupRestoreService {
             httpClient: client,
             oauth: oauth ?? BaiduOAuth(client: client),
           ),
+          CstCloudProviderDriver(httpClient: client),
           LocalDirectoryProviderDriver(),
         ]);
     return BackupRestoreService._(
@@ -557,6 +559,7 @@ class BackupRestoreService {
         httpClient: client,
         oauth: oauth ?? BaiduOAuth(client: client),
       ),
+      CstCloudProviderDriver(httpClient: client),
       LocalDirectoryProviderDriver(),
     ]);
   }
@@ -577,6 +580,7 @@ class BackupRestoreService {
             httpClient: client,
             oauth: oauth ?? BaiduOAuth(client: client),
           ),
+          CstCloudProviderDriver(httpClient: client),
           LocalDirectoryProviderDriver(),
         ]);
     return BackupRestoreService._(

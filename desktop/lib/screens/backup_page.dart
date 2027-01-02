@@ -265,7 +265,9 @@ class _BackupPageState extends State<BackupPage> {
               title: '备份说明',
               titleIcon: Icons.shield_outlined,
               notes: backupHelpNotes,
-              footer: '使用百度网盘时，应用需要开启网盘基础服务与上传权限，并包含删除、移动等文件管理权限。',
+              footer:
+                  '使用百度网盘时，应用需要开启网盘基础服务与上传权限，并包含删除、移动等文件管理权限；'
+                  '使用 CSTCloud 数据胶囊时，需要在数据胶囊「客户端管理」创建 S3 凭证并填写桶名。',
             ),
             trailing: OutlinedButton.icon(
               onPressed: () => setState(() => _trashView = !_trashView),
