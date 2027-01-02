@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_colors.dart';
@@ -3660,22 +3659,6 @@ class _HubServiceStatusCard extends StatelessWidget {
   }
 }
 
-/// 用系统浏览器打开分身安装页；失败时兜底把链接放进剪贴板。
-Future<void> openInstallPageInBrowser(BuildContext context, String url) async {
-  final uri = Uri.tryParse(url);
-  if (uri == null || uri.host.isEmpty) {
-    return;
-  }
-  try {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } on Object {
-    await Clipboard.setData(ClipboardData(text: url));
-    if (context.mounted) {
-      context.showAppMessage('无法打开浏览器，安装页链接已复制到剪贴板。');
-    }
-  }
-}
-
 /// Hub 模式下为某个分身暂存的安装命令（join code + 命令/短链 + 过期时间）。
 class _HubSatelliteInstallEntry {
   const _HubSatelliteInstallEntry({
@@ -4347,58 +4330,64 @@ class _HubSatelliteTileState extends State<_HubSatelliteTile> {
           ),
           if (canShowCommand) ...<Widget>[
             const AppGap.xs(),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.35),
+            if (entry.installPageUrl.isNotEmpty) ...<Widget>[
+              Container(
+                key: ValueKey<String>('hub-satellite-page-$id'),
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: SelectableText(
+                  entry.installPageUrl,
+                  key: ValueKey<String>('hub-satellite-page-url-$id'),
+                  style: AppTextStyles.code(scheme),
                 ),
               ),
-              child: SelectableText(
-                entry.command,
-                key: ValueKey<String>('hub-satellite-command-$id'),
-                style: AppTextStyles.code(scheme),
-              ),
-            ),
-            const AppGap.xs(),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: ValueKey<String>('hub-satellite-copy-$id'),
-                onPressed: () => widget.onCopy(entry.command),
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('复制安装命令'),
-              ),
-            ),
-            if (entry.installPageUrl.isNotEmpty) ...<Widget>[
               const AppGap.xs(),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  TextButton.icon(
-                    key: ValueKey<String>('hub-satellite-page-$id'),
-                    onPressed: () =>
-                        openInstallPageInBrowser(context, entry.installPageUrl),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: const Text('打开安装页'),
-                  ),
-                  TextButton.icon(
-                    key: ValueKey<String>('hub-satellite-page-copy-$id'),
-                    onPressed: () => widget.onCopy(entry.installPageUrl),
-                    icon: const Icon(Icons.link_rounded, size: 16),
-                    label: const Text('复制安装页链接'),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey<String>('hub-satellite-page-copy-$id'),
+                  onPressed: () => widget.onCopy(entry.installPageUrl),
+                  icon: const Icon(Icons.link_rounded, size: 16),
+                  label: const Text('复制安装页链接'),
+                ),
               ),
               Text(
-                '安装页可用浏览器打开：复制命令、粘贴终端输出上报失败信息。',
+                '在目标分身设备上用浏览器打开安装页，可复制安装命令、粘贴终端输出上报失败信息。',
                 key: ValueKey<String>('hub-satellite-page-hint-$id'),
                 style: AppTextStyles.small(scheme).copyWith(
                   color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ] else ...<Widget>[
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: SelectableText(
+                  entry.command,
+                  key: ValueKey<String>('hub-satellite-command-$id'),
+                  style: AppTextStyles.code(scheme),
+                ),
+              ),
+              const AppGap.xs(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey<String>('hub-satellite-copy-$id'),
+                  onPressed: () => widget.onCopy(entry.command),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('复制安装命令'),
                 ),
               ),
             ],
