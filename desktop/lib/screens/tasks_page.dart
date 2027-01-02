@@ -16,21 +16,20 @@ import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/task_filter_bar.dart';
 import 'package:lgroup_app_kit/widgets/task_record_card.dart';
 
-enum _TasksView { records, plans }
+enum _TasksView { active, plans, history }
 
-/// 任务页：执行记录 + 计划任务。
+/// 任务页：后台任务调度器的统一入口。
 ///
-/// 执行记录按生命周期分区展示：进行中 / 已完成（复用 [TaskBucket]，
-/// 判定集中在 [TaskStatusX.bucket]）。计划任务是独立维度，走
-/// [AutomationTaskPanel]，不与执行记录混在一起。将来要发生的事（计划任务定义、
-/// 待触发提醒）不在这里列「计划中」；到点提醒的确认归提醒中心。
+/// 默认只展示正在运行与排队中的任务（覆盖插件任务与软件内后台任务），
+/// 计划任务是独立维度，已结束的台账记录收进「历史」按需查看，不再占用
+/// 主视图。提醒的待触发与待确认归提醒中心。
 class TasksPage extends StatefulWidget {
   const TasksPage({super.key, this.scheduler, this.service});
 
   /// 测试注入；正式运行时使用全局调度器。
   final AutomationTaskScheduler? scheduler;
 
-  /// 测试注入；正式运行时使用全局任务中心。
+  /// 测试注入；正式运行时使用全局任务管理器。
   final TaskManager? service;
 
   @override
@@ -42,14 +41,9 @@ class _TasksPageState extends State<TasksPage> {
   late final AutomationTaskScheduler _scheduler =
       widget.scheduler ?? AutomationTaskScheduler.instance;
 
-  /// 已完成段内的终态细筛。
+  /// 历史视图内的终态细筛。
   TaskStatus? _finishedFilter;
-  _TasksView _view = _TasksView.records;
-
-  /// 被手动折叠的分区。
-  ///
-  /// 「已完成」默认收起，避免历史记录一进页面就占满屏；进行中保持默认展开。
-  final Set<TaskBucket> _collapsed = {TaskBucket.finished};
+  _TasksView _view = _TasksView.active;
 
   /// 成功的实时刷新 / 定时备份默认收起，避免高频记录刷屏。
   bool _backgroundExpanded = false;
@@ -115,54 +109,60 @@ class _TasksPageState extends State<TasksPage> {
     context.showAppError(result.message ?? '当前运行无法取消');
   }
 
-  void _toggleBucket(TaskBucket bucket) {
-    setState(() {
-      if (_collapsed.contains(bucket)) {
-        _collapsed.remove(bucket);
-      } else {
-        _collapsed.add(bucket);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _service,
       builder: (context, _) {
         final all = _service.records;
+        final active = all
+            .where((record) => !record.status.isFinished)
+            .toList(growable: false);
+        final finishedAll = all
+            .where((record) => record.status.isFinished)
+            .toList(growable: false);
         final plans = _view == _TasksView.plans;
+        final history = _view == _TasksView.history;
+        final subtitle = switch (_view) {
+          _TasksView.active => '统一调度插件与软件内后台任务：这里只展示运行中与排队中的任务；已结束记录收进「历史」。',
+          _TasksView.plans => '计划任务到点由应用执行脚本；关闭应用后不会触发，且只存在并作用于本机。',
+          _TasksView.history => '已结束后台任务的记录归档；按状态筛选回看，可清空或单条删除。',
+        };
+        final Widget? trailing = plans
+            ? FilledButton.icon(
+                onPressed: _createAutomationTask,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('新建任务'),
+              )
+            : history
+            ? _ClearFinishedButton(
+                service: _service,
+                visible: finishedAll.any((record) => record.status.isFinished),
+              )
+            : null;
         return Padding(
           padding: AppSpacing.pagePadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PageHeader(
-                title: '任务中心',
-                subtitle: plans ? '计划任务到点由应用执行脚本；关闭应用后不会触发，且只存在并作用于本机。' : '后台任务、定时备份与实时面板刷新的执行记录，按进行中 / 已完成分区展示；成功的高频后台记录收进「系统后台」。需要确认的提醒请到「提醒」。',
-                trailing: plans
-                    ? FilledButton.icon(
-                        onPressed: _createAutomationTask,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('新建任务'),
-                      )
-                    : _ClearFinishedButton(
-                        service: _service,
-                        visible: all.any((record) => record.status.isFinished),
-                      ),
-              ),
+              PageHeader(title: '任务', subtitle: subtitle, trailing: trailing),
               const SizedBox(height: AppSpacing.lg),
               SegmentedButton<_TasksView>(
                 segments: const <ButtonSegment<_TasksView>>[
                   ButtonSegment<_TasksView>(
-                    value: _TasksView.records,
-                    label: Text('执行记录'),
-                    icon: Icon(Icons.receipt_long_rounded, size: 17),
+                    value: _TasksView.active,
+                    label: Text('进行中'),
+                    icon: Icon(Icons.play_circle_outline_rounded, size: 17),
                   ),
                   ButtonSegment<_TasksView>(
                     value: _TasksView.plans,
                     label: Text('计划任务'),
                     icon: Icon(Icons.schedule_rounded, size: 17),
+                  ),
+                  ButtonSegment<_TasksView>(
+                    value: _TasksView.history,
+                    label: Text('历史'),
+                    icon: Icon(Icons.history_rounded, size: 17),
                   ),
                 ],
                 selected: <_TasksView>{_view},
@@ -179,16 +179,10 @@ class _TasksPageState extends State<TasksPage> {
                     onCreate: () => unawaited(_createAutomationTask()),
                   ),
                 )
-              else if (all.isEmpty)
-                Expanded(
-                  child: EmptyState(
-                    icon: Icons.task_alt_outlined,
-                    title: '还没有任务记录',
-                    message: '在这里查看打包脚本、定时备份和实时面板刷新的每次执行结果；到点提醒由「提醒」管理。',
-                  ),
-                )
+              else if (history)
+                Expanded(child: _buildHistory(finishedAll))
               else
-                Expanded(child: _buildSections(all)),
+                Expanded(child: _buildActive(active)),
             ],
           ),
         );
@@ -196,131 +190,115 @@ class _TasksPageState extends State<TasksPage> {
     );
   }
 
-  /// 执行记录的两段分区。
-  Widget _buildSections(List<TaskRecord> all) {
-    final active = _bucket(all, TaskBucket.active);
-    final finishedAll = _bucket(all, TaskBucket.finished);
-    final finishedShown = finishedAll
+  Widget _buildActive(List<TaskRecord> active) {
+    if (active.isEmpty) {
+      return const EmptyState(
+        icon: Icons.hourglass_empty_rounded,
+        title: '当前没有运行中的后台任务',
+        message: '插件任务、备份、构建、脚本与实时刷新等后台任务运行时，会出现在这里进行调度与停止操作。',
+      );
+    }
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _SectionHeader(
+            icon: Icons.play_circle_outline_rounded,
+            title: '运行与排队',
+            count: active.length,
+            expanded: true,
+            onTap: null,
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.only(top: AppSpacing.sm),
+          sliver: SliverList.separated(
+            itemCount: active.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) => TaskRecordCard(
+              record: active[index],
+              onDismiss: () => unawaited(_removeRecord(active[index])),
+              onCancel: _service.isRecordCancelable(active[index])
+                  ? () => unawaited(_cancelRecord(active[index]))
+                  : null,
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
+      ],
+    );
+  }
+
+  Widget _buildHistory(List<TaskRecord> finishedAll) {
+    if (finishedAll.isEmpty) {
+      return const EmptyState(
+        icon: Icons.history_rounded,
+        title: '还没有历史记录',
+        message: '后台任务结束后的记录会收进这里，可在此按成功、失败、超时等状态筛选回看。',
+      );
+    }
+    final shown = finishedAll
         .where((record) => matchesFinishedFilter(record, _finishedFilter))
         .toList();
     // 成功的高频后台记录单独收进「系统后台」；失败 / 取消 / 跳过仍在主列表。
-    final finishedMain = finishedShown
+    final finishedMain = shown
         .where((record) => !record.isFoldableBackground)
         .toList();
-    final background = finishedShown
+    final background = shown
         .where((record) => record.isFoldableBackground)
         .toList();
-
-    final slivers = <Widget>[
-      ..._section(
-        bucket: TaskBucket.active,
-        icon: Icons.play_circle_outline_rounded,
-        total: active.length,
-        visible: active,
-        emptyHint: '当前没有正在执行的任务',
-      ),
-      ..._section(
-        bucket: TaskBucket.finished,
-        icon: Icons.history_rounded,
-        total: finishedAll.length,
-        visible: finishedMain,
-        emptyHint: '还没有已结束的记录',
-        belowHeader: TaskFilterBar(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TaskFilterBar(
           records: finishedAll,
           filter: _finishedFilter,
           onChanged: (value) => setState(() => _finishedFilter = value),
         ),
-        background: background,
-        backgroundExpanded: _backgroundExpanded,
-        onToggleBackground: _toggleBackground,
-      ),
-    ];
-    return CustomScrollView(slivers: slivers);
-  }
-
-  List<TaskRecord> _bucket(List<TaskRecord> all, TaskBucket bucket) {
-    return all.where((record) => record.status.bucket == bucket).toList();
-  }
-
-  /// 单个分区的 slivers：空段渲染淡化提示行，非空段渲染可折叠标题 + 卡片列表。
-  ///
-  /// [background] 是成功的高频后台记录，渲染成嵌套的「系统后台」折叠子段；
-  /// 它默认收起，且独立于 [bucket] 自己的折叠状态。
-  List<Widget> _section({
-    required TaskBucket bucket,
-    required IconData icon,
-    required int total,
-    required List<TaskRecord> visible,
-    required String emptyHint,
-    Widget? belowHeader,
-    List<TaskRecord> background = const <TaskRecord>[],
-    bool backgroundExpanded = false,
-    VoidCallback? onToggleBackground,
-  }) {
-    if (total == 0) {
-      return [
-        SliverPadding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-          sliver: SliverToBoxAdapter(
-            child: _EmptySection(
-              icon: icon,
-              label: bucket.label,
-              hint: emptyHint,
-            ),
-          ),
+        const SizedBox(height: AppSpacing.sm),
+        Expanded(
+          child: finishedMain.isEmpty && background.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: _NoMatchHint(filterLabel: _finishedFilter?.label),
+                  ),
+                )
+              : CustomScrollView(
+                  slivers: [
+                    if (finishedMain.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
+                        sliver: SliverList.separated(
+                          itemCount: finishedMain.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) => TaskRecordCard(
+                            record: finishedMain[index],
+                            onDismiss: () =>
+                                unawaited(_removeRecord(finishedMain[index])),
+                            onCancel:
+                                _service.isRecordCancelable(finishedMain[index])
+                                ? () => unawaited(
+                                    _cancelRecord(finishedMain[index]),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                    if (background.isNotEmpty)
+                      ..._backgroundSlivers(
+                        records: background,
+                        expanded: _backgroundExpanded,
+                        onToggle: _toggleBackground,
+                      ),
+                    const SliverToBoxAdapter(
+                      child: SizedBox(height: AppSpacing.md),
+                    ),
+                  ],
+                ),
         ),
-      ];
-    }
-    final expanded = !_collapsed.contains(bucket);
-    return [
-      SliverToBoxAdapter(
-        child: _SectionHeader(
-          icon: icon,
-          title: bucket.label,
-          count: total,
-          expanded: expanded,
-          onTap: () => _toggleBucket(bucket),
-        ),
-      ),
-      if (expanded) ...[
-        if (belowHeader != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.xs),
-              child: belowHeader,
-            ),
-          ),
-        if (visible.isNotEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            sliver: SliverList.separated(
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) => TaskRecordCard(
-                record: visible[index],
-                onDismiss: () => unawaited(_removeRecord(visible[index])),
-                onCancel: _service.isRecordCancelable(visible[index])
-                    ? () => unawaited(_cancelRecord(visible[index]))
-                    : null,
-              ),
-            ),
-          )
-        else if (background.isEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            sliver: SliverToBoxAdapter(
-              child: _NoMatchHint(filterLabel: _finishedFilter?.label),
-            ),
-          ),
-        if (background.isNotEmpty)
-          ..._backgroundSlivers(
-            records: background,
-            expanded: backgroundExpanded,
-            onToggle: onToggleBackground,
-          ),
-        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
       ],
-    ];
+    );
   }
 
   /// 「系统后台」子段：标题行始终可见并带计数，卡片列表按展开状态渲染。
@@ -356,7 +334,7 @@ class _TasksPageState extends State<TasksPage> {
   }
 }
 
-/// 分区标题行：可点击折叠 / 展开，带记录计数。
+/// 分区标题行：可点击折叠 / 展开，带记录计数；[onTap] 为空时仅作静态标题。
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.icon,
@@ -370,7 +348,7 @@ class _SectionHeader extends StatelessWidget {
   final String title;
   final int count;
   final bool expanded;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -382,13 +360,16 @@ class _SectionHeader extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Row(
           children: [
-            Icon(
-              expanded
-                  ? Icons.expand_less_rounded
-                  : Icons.chevron_right_rounded,
-              size: 20,
-              color: scheme.onSurfaceVariant,
-            ),
+            if (onTap != null)
+              Icon(
+                expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.chevron_right_rounded,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              )
+            else
+              const SizedBox(width: 4),
             const SizedBox(width: AppSpacing.xs),
             Icon(icon, size: 18, color: scheme.onSurfaceVariant),
             const SizedBox(width: AppSpacing.sm),
@@ -494,55 +475,7 @@ class _CountBadge extends StatelessWidget {
   }
 }
 
-/// 空分区的淡化提示行。
-class _EmptySection extends StatelessWidget {
-  const _EmptySection({
-    required this.icon,
-    required this.label,
-    required this.hint,
-  });
-
-  final IconData icon;
-  final String label;
-  final String hint;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Opacity(
-      opacity: 0.7,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: scheme.onSurfaceVariant),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: AppTextSizes.bodyLarge,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                hint,
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.9),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 已完成段被终态细筛筛空时的提示。
+/// 历史视图被终态细筛筛空时的提示。
 class _NoMatchHint extends StatelessWidget {
   const _NoMatchHint({this.filterLabel});
 

@@ -33,7 +33,7 @@ void main() {
     expect(byId[NavSectionId.library]!.title, '资料库');
     expect(byId[NavSectionId.plugins]!.title, '插件');
     expect(byId[NavSectionId.apps]!.title, '应用');
-    expect(byId[NavSectionId.tasks]!.title, '任务中心');
+    expect(byId[NavSectionId.tasks]!.title, '任务');
     expect(byId[NavSectionId.backup]!.title, '备份');
     expect(byId[NavSectionId.cliAccess]!.title, '授权管理');
     expect(byId[NavSectionId.dashboard]!.title, '千里眼');
@@ -315,7 +315,7 @@ void main() {
       NavSectionId.tasks,
     ]);
     expect(topBarById[NavSectionId.reminders]!.title, '信息');
-    expect(topBarById[NavSectionId.tasks]!.title, '任务中心');
+    expect(topBarById[NavSectionId.tasks]!.title, '任务');
     expect(topBarById[NavSectionId.reminders]!.group, isNull);
     expect(topBarById[NavSectionId.tasks]!.group, isNull);
     expect(sidebarById.containsKey(NavSectionId.reminders), isFalse);

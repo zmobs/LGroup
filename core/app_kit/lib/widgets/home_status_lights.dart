@@ -86,7 +86,7 @@ List<TopBarCountIndicator> _buildCountIndicators(
       label: taskSection.title,
       count: running,
       busy: running > 0,
-      tooltip: running > 0 ? '$running 个任务运行中，点击查看' : '任务中心，点击查看',
+      tooltip: running > 0 ? '$running 个任务运行中，点击查看' : '任务，点击查看',
       onClick: onOpenTasks,
     ),
   ];

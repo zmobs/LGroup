@@ -1431,7 +1431,7 @@ class ProjectCapabilityService extends ChangeNotifier {
       else if (run.detail.trim().isNotEmpty)
         run.detail.trim()
       else
-        '请打开任务中心查看日志。',
+        '请打开任务页查看日志。',
       '工程：${project.name}',
       '目录：${project.path}',
     ];

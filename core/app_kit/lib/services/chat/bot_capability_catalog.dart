@@ -306,8 +306,8 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
   ),
   BotCapabilityInfo(
     id: 'builtin.tasks.records',
-    label: '任务中心记录',
-    description: '按范围读取任务中心的执行记录与计划定义；只读。',
+    label: '任务记录',
+    description: '按范围读取任务的执行记录与计划定义；只读。',
     risk: BotCapabilityRisk.standard,
     domain: BotCapabilityDomain.reminders,
   ),

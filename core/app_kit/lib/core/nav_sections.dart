@@ -357,7 +357,7 @@ const List<NavSection> kTopBarSections = <NavSection>[
   ),
   NavSection(
     id: NavSectionId.tasks,
-    title: '任务中心',
+    title: '任务',
     outlinedIcon: Icons.task_alt_outlined,
     filledIcon: Icons.task_alt_rounded,
     badge: NavBadgeKind.runningTasks,

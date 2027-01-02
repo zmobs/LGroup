@@ -80,7 +80,7 @@ class TaskManager extends ChangeNotifier {
   List<TaskRecord> get records => List.unmodifiable(_visibleRecords);
 
   int get runningCount =>
-      _visibleRecords.where((record) => record.isRunning).length;
+      _visibleRecords.where((record) => !record.status.isFinished).length;
 
   /// 当前队列里等待的任务数。
   int get queuedCount => _queue.length;

@@ -94,7 +94,7 @@ void registerBuiltinMetrics({
         id: MetricIds.taskRunning,
         owner: 'task',
         label: '运行中任务数',
-        description: '任务中心当前进行中的任务数量',
+        description: '任务当前运行或排队中的数量',
         kind: MetricKind.integer,
       ),
       read: () => MetricInt(tasks.runningCount),

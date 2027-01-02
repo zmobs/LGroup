@@ -537,10 +537,10 @@ Future<_DispatchResult> _dispatchAppAction({
             'URL：${archive.url}\n'
             'sha256：${archive.sha256}\n\n'
             '下载后强制复核 sha256，再交给固定系统安装器；不接受任意 URL 或命令。\n\n'
-            '${action.riskHint}执行结果会出现在任务中心；完成后以分身重新上报的状态为准。'
+            '${action.riskHint}执行结果会出现在「任务」中；完成后以分身重新上报的状态为准。'
       : '将派发到「$deviceName」，由分身调用本机包管理器执行：\n\n'
             '${AppPackageCommands.text(argv)}\n\n'
-            '${action.riskHint}执行结果会出现在任务中心；安装/卸载完成后以分身重新上报的状态为准。';
+            '${action.riskHint}执行结果会出现在「任务」中；安装/卸载完成后以分身重新上报的状态为准。';
   final confirmed = await showAppConfirm(
     context,
     title: '${action.label} $name？',

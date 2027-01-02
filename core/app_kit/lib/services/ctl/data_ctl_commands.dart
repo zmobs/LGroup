@@ -523,7 +523,7 @@ List<CtlCommand> buildTaskCtlCommands(TaskManager? Function() provider) {
         risk: CtlRisk.read,
       ),
       handler: (context) async {
-        final service = _require(provider(), '任务中心');
+        final service = _require(provider(), '任务');
         if (!service.loaded) {
           await service.load();
         }
@@ -552,7 +552,7 @@ List<CtlCommand> buildTaskCtlCommands(TaskManager? Function() provider) {
         risk: CtlRisk.read,
       ),
       handler: (context) async {
-        final service = _require(provider(), '任务中心');
+        final service = _require(provider(), '任务');
         if (!service.loaded) {
           await service.load();
         }
