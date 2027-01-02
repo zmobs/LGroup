@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lgroup/composition/vision_points_bridge.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
@@ -34,13 +35,17 @@ final class _CountingDispatcher implements DisposablePluginActionDispatcher {
 void main() {
   late Directory tempDir;
   late VisionService vision;
+  late TaskManager taskManager;
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('vision-bridge-test');
-    vision = VisionService(cacheDirectory: tempDir);
+    taskManager = TaskManager(storageDirectory: tempDir);
+    vision = VisionService(cacheDirectory: tempDir, taskManager: taskManager);
   });
 
-  tearDown(() {
+  tearDown(() async {
+    taskManager.dispose();
+    await taskManager.idle;
     tempDir.deleteSync(recursive: true);
   });
 
@@ -285,6 +290,7 @@ void main() {
       alwaysOn: true,
     );
     await vision.start();
+    await vision.waitForIdle();
     await vision.refreshPoint(point.id);
     expect(created, hasLength(1));
 

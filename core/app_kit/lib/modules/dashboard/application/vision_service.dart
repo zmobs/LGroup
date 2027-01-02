@@ -3,11 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart'
+    show TaskPriority, TaskQueuePolicy, TaskSpec;
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/app_logger.dart';
 import '../../task/models/task_outcome.dart';
+import '../../task/runtime/task_context.dart';
+import '../../task/runtime/task_manager.dart';
+import '../../task/runtime/task_submission.dart';
 import '../../task/scheduler/scheduled_job.dart';
 import '../../task/scheduler/task_schedule.dart';
 import '../../task/scheduler/task_scheduler.dart';
@@ -21,6 +26,7 @@ import '../domain/dashboard_refresh_result.dart';
 class VisionService extends ChangeNotifier {
   VisionService({
     TaskScheduler? scheduler,
+    TaskManager? taskManager,
     this.cacheDirectory,
     DateTime Function()? clock,
     this.tickInterval = const Duration(seconds: 5),
@@ -28,13 +34,17 @@ class VisionService extends ChangeNotifier {
     this.producerTerminalId,
     WorkdayCalendar? workdayCalendar,
   }) : _scheduler = scheduler ?? TaskScheduler.instance,
+       _taskManager = taskManager ?? TaskManager.instance,
        _clock = clock ?? DateTime.now,
        _workdayCalendar = workdayCalendar ?? HolidayDataSet.weekdayFallback();
 
   static const String jobId = 'vision:service';
   static const String owner = 'vision';
+  static const String taskSourceId = 'vision';
+  static const String taskSourceLabel = '千里眼';
 
   final TaskScheduler _scheduler;
+  final TaskManager _taskManager;
   Directory? cacheDirectory;
   final DateTime Function() _clock;
   final Duration tickInterval;
@@ -324,6 +334,9 @@ class VisionService extends ChangeNotifier {
         // 每 5 秒一次的扫描不写任务中心；异常按状态边沿另记。
         record: false,
         concurrent: true,
+        // 扫描本身是轻量定时器，避开观测任务占用的 default 通道。
+        lane: 'process',
+        priority: TaskPriority.high,
         onRun: () async {
           await runDue();
           return const TaskOutcome.succeeded(detail: '千里眼扫描完成');
@@ -386,52 +399,114 @@ class VisionService extends ChangeNotifier {
   }
 
   /// 手动刷新或规则首次启用时强制采集一次。
+  ///
+  /// 采集本身交给任务模块统一托管（优先级、通道限流、超时与去重），
+  /// 千里眼只负责结果落快照、失败退避与缓存。
   Future<void> refreshPoint(String pointId) async {
     final entry = _points[pointId];
     if (entry == null || !_inFlight.add(pointId)) {
       return;
     }
-    final now = _clock();
-    entry.lastStartedAt = now;
+    final point = entry.point;
+    entry.lastStartedAt = _clock();
+    ObservationSnapshot? fetched;
+    Object? failure;
+    StackTrace? failureStack;
     try {
-      if (!entry.started) {
-        await entry.executor.start(entry.point);
-        entry.started = true;
+      final handle = await _taskManager.submit(
+        TaskSubmission(
+          spec: TaskSpec(
+            label: point.title,
+            sourceId: taskSourceId,
+            sourceLabel: taskSourceLabel,
+            definitionId: 'vision:${point.id}',
+            detail: point.description,
+            priority: _priorityOf(point.cost),
+            lane: 'default',
+            timeout: point.timeout,
+            cancelable: false,
+            queuePolicy: TaskQueuePolicy.skipIfRunning,
+            // 周期观测不写任务台账，避免高频采集刷屏。
+            record: false,
+          ),
+          work: (TaskExecutionContext context) async {
+            try {
+              if (!entry.started) {
+                await entry.executor.start(point);
+                entry.started = true;
+              }
+              final snapshot = await entry.executor
+                  .fetch(point)
+                  .timeout(point.timeout);
+              if (snapshot.pointId != point.id) {
+                throw StateError('观测点 ${point.id} 返回了 ${snapshot.pointId} 的结果');
+              }
+              fetched = snapshot;
+              return const TaskOutcome.succeeded();
+            } catch (error, stackTrace) {
+              failure = error;
+              failureStack = stackTrace;
+              return TaskOutcome.failed(detail: '$error');
+            }
+          },
+        ),
+      );
+      final outcome = await handle.done;
+      if (outcome.isSkipped) {
+        return;
       }
-      final snapshot = await entry.executor
-          .fetch(entry.point)
-          .timeout(entry.point.timeout);
-      if (snapshot.pointId != entry.point.id) {
-        throw StateError('观测点 ${entry.point.id} 返回了 ${snapshot.pointId} 的结果');
+      if (outcome.isSucceeded && fetched != null) {
+        entry.snapshot = fetched;
+        entry.failures = 0;
+        _scheduleNext(entry, _clock(), initial: false, success: true);
+        await _writeCache(entry);
+        return;
       }
-      entry.snapshot = snapshot;
-      entry.failures = 0;
-      _scheduleNext(entry, _clock(), initial: false, success: true);
-      await _writeCache(entry);
+      await _recordFailure(
+        entry,
+        failure ?? StateError(outcome.detail),
+        failureStack,
+      );
     } catch (error, stackTrace) {
-      entry.failures += 1;
-      AppLogger.instance.warn(
-        'Vision',
-        '观测点 $pointId 采集失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      final previous = entry.snapshot;
-      entry.snapshot = ObservationSnapshot(
-        pointId: entry.point.id,
-        observedAt: previous?.observedAt ?? _clock(),
-        metrics: previous?.metrics ?? const <String, MetricSample>{},
-        freshness: Freshness.error,
-        error: '$error',
-        producerTerminalId: producerTerminalId,
-        checksum: previous?.checksum,
-      );
-      _scheduleNext(entry, _clock(), initial: false, success: false);
-      await _writeCache(entry);
+      await _recordFailure(entry, error, stackTrace);
     } finally {
       _inFlight.remove(pointId);
       notifyListeners();
     }
+  }
+
+  Future<void> _recordFailure(
+    _RegisteredPoint entry,
+    Object error,
+    StackTrace? stackTrace,
+  ) async {
+    entry.failures += 1;
+    AppLogger.instance.warn(
+      'Vision',
+      '观测点 ${entry.point.id} 采集失败',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    final previous = entry.snapshot;
+    entry.snapshot = ObservationSnapshot(
+      pointId: entry.point.id,
+      observedAt: previous?.observedAt ?? _clock(),
+      metrics: previous?.metrics ?? const <String, MetricSample>{},
+      freshness: Freshness.error,
+      error: '$error',
+      producerTerminalId: producerTerminalId,
+      checksum: previous?.checksum,
+    );
+    _scheduleNext(entry, _clock(), initial: false, success: false);
+    await _writeCache(entry);
+  }
+
+  static TaskPriority _priorityOf(ObservationCost cost) {
+    return switch (cost) {
+      ObservationCost.high => TaskPriority.high,
+      ObservationCost.normal => TaskPriority.normal,
+      ObservationCost.low => TaskPriority.low,
+    };
   }
 
   Future<void> refreshAll({bool onlyVisible = false}) async {

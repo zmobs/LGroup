@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';
@@ -44,10 +45,19 @@ ObservationPoint _point() {
 void main() {
   test('插件依赖观测点声明会产生需求并可按快照读取', () async {
     final directory = await Directory.systemTemp.createTemp('vision_dep_');
-    addTearDown(() => directory.delete(recursive: true));
-    final scheduler = TaskScheduler(clock: () => DateTime.utc(2026, 12, 27, 1));
+    final taskManager = TaskManager(storageDirectory: directory);
+    addTearDown(() async {
+      taskManager.dispose();
+      await taskManager.idle;
+      await directory.delete(recursive: true);
+    });
+    final scheduler = TaskScheduler(
+      clock: () => DateTime.utc(2026, 12, 27, 1),
+      taskManager: taskManager,
+    );
     final service = VisionService(
       scheduler: scheduler,
+      taskManager: taskManager,
       cacheDirectory: directory,
       clock: () => DateTime.utc(2026, 12, 27, 1),
     );
